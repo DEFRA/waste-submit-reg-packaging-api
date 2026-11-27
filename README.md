@@ -349,9 +349,9 @@ tool, or send it to a team that will call the API.
 ## Postman
 
 [postman/Waste Submit Reg Packaging API.postman_collection.json](postman/Waste Submit Reg Packaging API.postman_collection.json)
-covers every endpoint: both health checks, both packaging endpoints (including the empty and 404 cases), the API
-documentation, and (locally only) `GET /describe` with and without credentials. It has two folders with tests on every
-request.
+covers every published endpoint: both health checks, both packaging endpoints (including the empty and 404 cases), the
+packaging submission periods endpoints (including their 400 and 404 cases), the API documentation, and (locally only)
+`GET /describe` with and without credentials. It has two folders with tests on every request.
 
 | Folder | Calls | Before you run it |
 |---|---|---|
