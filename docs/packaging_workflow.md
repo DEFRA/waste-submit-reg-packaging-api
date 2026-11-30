@@ -83,6 +83,11 @@ the next step is worked out from them.
 - A producer step can only be taken when it is the next step; otherwise the API answers 409
   `packaging.step_not_available`. So the order of the journey is enforced in one place.
 - A new upload is allowed at any point in an open cycle, whatever the next step is.
+- **An upload and a submit that overlap can't both be saved.** The second to save gets 409
+  `packaging.concurrent_change` and the caller reloads. Without this, the file submitted might not be the latest
+  file. It works because the version check is on the submission's own row, and every upload changes that row
+  (`upload_count`). A new aggregate method that only adds or changes a file or cycle row is not checked this way:
+  if it must not overlap another step, it has to change the submission row too.
 - Warnings don't block. The view carries the latest file's `warningCount`, and the frontend shows the warnings before
   the submit page.
 - A first submission uses three or four of the five values. `PayResubmissionFee` only appears after an earlier cycle
