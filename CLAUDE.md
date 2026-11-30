@@ -35,7 +35,9 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
    `Application/Queries/<UseCase>/`, with `internal sealed` records and the handler together. Application rules go here
    (own organisation, required-when rules, anything that needs the database). Handlers are registered automatically.
 4. **Domain:** state changes go through a method on the aggregate in `Domain/`. It checks the current status, changes
-   it, adds a history row and calls `Raise(...)` with an `IDomainEvent`. A bad transition returns a Conflict (409).
+   it, records the history and calls `Raise(...)` with an `IDomainEvent`. A bad transition returns a Conflict (409).
+   Registration's history is a row in `reg_registration_submission_event`. Packaging has no events table: its file
+   and cycle rows are the history, so don't add one.
 5. **Errors:** return a `Result`/`Error` and never throw for expected failures. Errors live in the module's
    `XxxErrors` class with a stable code (`registration.not_found`), because callers switch on the codes.
 6. **Persistence:** go through the module's repository or `DbContext`. Schema and reference data change through a new
