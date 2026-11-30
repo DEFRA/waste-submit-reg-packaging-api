@@ -104,7 +104,7 @@ public class CommonDataApiTimeoutTest
     }
 
     [Fact]
-    public void Waits_60_seconds_in_total_with_two_retries_of_20_seconds_by_default()
+    public void Waits_3_minutes_10_seconds_in_total_with_two_retries_of_60_seconds_by_default()
     {
         using var factory = new AclTestFactory();
 
@@ -112,11 +112,28 @@ public class CommonDataApiTimeoutTest
             .GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>()
             .Get("CommonDataApi");
 
-        Assert.Equal(TimeSpan.FromSeconds(60), options.TotalRequestTimeout.Timeout);
-        Assert.Equal(TimeSpan.FromSeconds(20), options.AttemptTimeout.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(190), options.TotalRequestTimeout.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(60), options.AttemptTimeout.Timeout);
         Assert.Equal(2, options.Retry.MaxRetryAttempts);
         Assert.Equal(DelayBackoffType.Exponential, options.Retry.BackoffType);
         Assert.True(options.Retry.UseJitter);
+    }
+
+    [Fact]
+    public void The_total_timeout_leaves_every_attempt_its_full_time()
+    {
+        // The first attempt and each retry can all run to the attempt timeout, so the total must cover them, or it
+        // would cut the last attempt short. The rest of the total is room for the backoff between attempts.
+        using var factory = new AclTestFactory();
+
+        var options = factory.Services
+            .GetRequiredService<IOptionsMonitor<HttpStandardResilienceOptions>>()
+            .Get("CommonDataApi");
+
+        var attempts = options.Retry.MaxRetryAttempts + 1;
+        Assert.True(
+            options.TotalRequestTimeout.Timeout > options.AttemptTimeout.Timeout * attempts,
+            $"TotalRequestTimeout {options.TotalRequestTimeout.Timeout} must exceed {attempts} attempts of {options.AttemptTimeout.Timeout}");
     }
 
     private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
