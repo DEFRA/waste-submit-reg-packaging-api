@@ -94,8 +94,11 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         Assert.Equal(
             new PackagingDataPeriod("2025-P0", "P0", "January to December 2025", new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), ProducerSize.Small),
             Assert.Single(period.DataPeriods));
-        Assert.Equal(new DateTime(2026, 1, 1), period.OpeningDate);
-        Assert.Equal(new DateTime(2026, 4, 1, 23, 59, 0), period.DeadlineDate);
+        // Stored as UK local time, returned with the UK offset: winter for 1 January, summer time for 1 April.
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), period.OpeningDate);
+        Assert.Equal(TimeSpan.Zero, period.OpeningDate.Offset);
+        Assert.Equal(new DateTimeOffset(2026, 4, 1, 23, 59, 0, TimeSpan.FromHours(1)), period.DeadlineDate);
+        Assert.Equal(TimeSpan.FromHours(1), period.DeadlineDate.Offset);
         Assert.Equal(2026, period.RegistrationYear);
     }
 
@@ -238,7 +241,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [InlineData("January to June 2027", null)]                  // not visible until June 2027
     [InlineData("January to June 2026", ProducerSize.Small)]    // nothing for a small producer
     [InlineData("Some other period", null)]                     // doesn't exist
-    public async Task A_period_the_submitter_cannot_see_is_not_found(string submissionPeriod, ProducerSize? size)
+    public async Task A_period_the_submitter_cannot_see_gives_an_empty_list(string submissionPeriod, ProducerSize? size)
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
@@ -246,7 +249,8 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         var result = await Handler(context, s_midDecember2026).HandleAsync(
             new GetPackagingSubmissionPeriodsForSubmitterQuery(SubmitterType.DirectProducer, size, submissionPeriod), Ct);
 
-        Assert.Equal(ErrorType.NotFound, result.Error.Type);
+        Assert.True(result.IsSuccess);
+        Assert.Empty(result.Value);
     }
 
     [Fact]

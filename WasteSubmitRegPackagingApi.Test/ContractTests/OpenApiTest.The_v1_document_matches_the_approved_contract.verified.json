@@ -178,10 +178,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PackagingSubmissionPeriod"
-                  }
+                  "$ref": "#/components/schemas/ItemsResponseOfPackagingSubmissionPeriod"
                 }
               }
             }
@@ -200,14 +197,14 @@
         ]
       }
     },
-    "/submission-periods/packaging/for-submitter-type": {
+    "/submission-periods/packaging-tiles": {
       "get": {
         "tags": [
           "Submission periods"
         ],
         "summary": "The packaging submission periods a direct producer or compliance scheme can see now, as tiles",
-        "description": "Newest year first. Each period lists the data periods this submitter can report (H1, H2, P0 ...). A compliance scheme gets every size; a direct producer gets only its size when producerSize is given. Times are UK local time. Dates and codes, not sentences, so the frontend can render English and Welsh.",
-        "operationId": "GetPackagingSubmissionPeriodsForSubmitterType",
+        "description": "Newest year first. Each period lists the data periods this submitter can report (H1, H2, P0 ...). A compliance scheme gets every size; a direct producer gets only its size when producerSize is given. With name, only that submission period (for example 'January to June 2026'): one item, or none if it doesn't exist, isn't visible yet, or has no data periods for this submitter. Times are UK time with the UK offset. Dates and codes, not sentences, so the frontend can render English and Welsh. A 400 has an errorCode, and fieldErrors naming each invalid query parameter.",
+        "operationId": "GetPackagingSubmissionPeriodTiles",
         "parameters": [
           {
             "name": "submitterType",
@@ -223,77 +220,13 @@
             "schema": {
               "$ref": "#/components/schemas/ProducerSize"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PackagingSubmissionPeriodTile"
-                  }
-                }
-              }
-            }
           },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or wrong client credentials."
-          },
-          "403": {
-            "description": "The client doesn't have the scope this endpoint needs."
-          }
-        },
-        "security": [
           {
-            "basic": []
-          }
-        ]
-      }
-    },
-    "/submission-periods/packaging/{submissionPeriod}/for-submitter-type": {
-      "get": {
-        "tags": [
-          "Submission periods"
-        ],
-        "summary": "One packaging submission period as a submitter sees it, for the pages after a tile is chosen",
-        "description": "The submission period is its name, for example 'January to June 2026'. 404 if it doesn't exist, isn't visible yet, or has no data periods for this submitter.",
-        "operationId": "GetPackagingSubmissionPeriodForSubmitterType",
-        "parameters": [
-          {
-            "name": "submissionPeriod",
-            "in": "path",
-            "required": true,
+            "name": "name",
+            "in": "query",
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "submitterType",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/SubmissionPeriodsSubmitterType"
-            }
-          },
-          {
-            "name": "producerSize",
-            "in": "query",
-            "schema": {
-              "$ref": "#/components/schemas/ProducerSize"
-            }
           }
         ],
         "responses": {
@@ -302,7 +235,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PackagingSubmissionPeriodTile"
+                  "$ref": "#/components/schemas/ItemsResponseOfPackagingSubmissionPeriodTile"
                 }
               }
             }
@@ -313,16 +246,6 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -443,6 +366,36 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ApprovedSubmission"
+            },
+            "description": "The results."
+          }
+        }
+      },
+      "ItemsResponseOfPackagingSubmissionPeriod": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackagingSubmissionPeriod"
+            },
+            "description": "The results."
+          }
+        }
+      },
+      "ItemsResponseOfPackagingSubmissionPeriodTile": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackagingSubmissionPeriodTile"
             },
             "description": "The results."
           }

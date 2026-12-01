@@ -29,7 +29,7 @@ public class OpenApiTest
         var root = json.RootElement;
 
         var parameter = Assert.Single(
-            root.GetProperty("paths").GetProperty("/submission-periods/packaging/for-submitter-type").GetProperty("get")
+            root.GetProperty("paths").GetProperty("/submission-periods/packaging-tiles").GetProperty("get")
                 .GetProperty("parameters").EnumerateArray(),
             p => p.GetProperty("name").GetString() == "submitterType");
 

@@ -635,7 +635,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -645,7 +645,7 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "pm.test('The first period is January to June 2023', () => {",
                       "    pm.expect(body[0].name).to.eql('January to June 2023');",
                       "    pm.expect(body[0].year).to.eql(2023);",
@@ -655,16 +655,16 @@
                       "    body.forEach(p => {",
                       "        pm.expect(Object.keys(p)).to.have.members(['name', 'year', 'openingDate', 'visibleFromDate', 'deadlineDate', 'registrationYear', 'dataPeriods']);",
                       "        pm.expect(p.registrationYear, 'registrationYear is year + 1').to.eql(p.year + 1);",
-                      "        [p.openingDate, p.visibleFromDate, p.deadlineDate].forEach(d => pm.expect(d).to.match(localTime));",
-                      "        pm.expect(p.visibleFromDate <= p.openingDate, 'visible no later than it opens').to.be.true;",
-                      "        pm.expect(p.openingDate < p.deadlineDate, 'opens before its deadline').to.be.true;",
+                      "        [p.openingDate, p.visibleFromDate, p.deadlineDate].forEach(d => pm.expect(d).to.match(ukTime));",
+                      "        pm.expect(new Date(p.visibleFromDate) <= new Date(p.openingDate), 'visible no later than it opens').to.be.true;",
+                      "        pm.expect(new Date(p.openingDate) < new Date(p.deadlineDate), 'opens before its deadline').to.be.true;",
                       "        pm.expect(p.dataPeriods).to.be.an('array').that.is.not.empty;",
                       "        p.dataPeriods.forEach(checkDataPeriod);",
                       "    });",
                       "});",
                       "pm.test('Oldest first', () => {",
-                      "    const opening = body.map(p => p.openingDate);",
-                      "    pm.expect(opening).to.eql([...opening].sort());",
+                      "    const opening = body.map(p => Date.parse(p.openingDate));",
+                      "    pm.expect(opening).to.eql([...opening].sort((a, b) => a - b));",
                       "});",
                       "pm.test('May be cached privately for 5 minutes', () => {",
                       "    const cacheControl = pm.response.headers.get('Cache-Control') || '';",
@@ -688,7 +688,7 @@
                     "packaging"
                   ]
                 },
-                "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK local time."
+                "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time and carry the UK offset (+00:00 in winter, +01:00 in summer). The list is in `items`."
               },
               "response": [
                 {
@@ -706,7 +706,7 @@
                         "packaging"
                       ]
                     },
-                    "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK local time."
+                    "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time and carry the UK offset (+00:00 in winter, +01:00 in summer). The list is in `items`."
                   },
                   "status": "OK",
                   "code": 200,
@@ -718,7 +718,7 @@
                     }
                   ],
                   "cookie": [],
-                  "body": "[\n  {\n    \"name\": \"January to June 2023\",\n    \"year\": 2023,\n    \"openingDate\": \"2023-07-01T00:00:00\",\n    \"visibleFromDate\": \"2023-07-01T00:00:00\",\n    \"deadlineDate\": \"2023-10-01T23:59:00\",\n    \"registrationYear\": 2024,\n    \"dataPeriods\": [\n      {\n        \"code\": \"2023-P1\",\n        \"shortCode\": \"P1\",\n        \"description\": \"January to June 2023\",\n        \"startDate\": \"2023-01-01\",\n        \"endDate\": \"2023-06-30\",\n        \"producerSize\": \"Large\"\n      },\n      {\n        \"code\": \"2023-P2\",\n        \"shortCode\": \"P2\",\n        \"description\": \"March to June 2023\",\n        \"startDate\": \"2023-03-01\",\n        \"endDate\": \"2023-06-30\",\n        \"producerSize\": \"Large\"\n      }\n    ]\n  }\n]"
+                  "body": "{\n  \"items\": [\n    {\n      \"name\": \"January to June 2023\",\n      \"year\": 2023,\n      \"openingDate\": \"2023-07-01T00:00:00+01:00\",\n      \"visibleFromDate\": \"2023-07-01T00:00:00+01:00\",\n      \"deadlineDate\": \"2023-10-01T23:59:00+01:00\",\n      \"registrationYear\": 2024,\n      \"dataPeriods\": [\n        {\n          \"code\": \"2023-P1\",\n          \"shortCode\": \"P1\",\n          \"description\": \"January to June 2023\",\n          \"startDate\": \"2023-01-01\",\n          \"endDate\": \"2023-06-30\",\n          \"producerSize\": \"Large\"\n        },\n        {\n          \"code\": \"2023-P2\",\n          \"shortCode\": \"P2\",\n          \"description\": \"March to June 2023\",\n          \"startDate\": \"2023-03-01\",\n          \"endDate\": \"2023-06-30\",\n          \"producerSize\": \"Large\"\n        }\n      ]\n    }\n  ]\n}"
                 }
               ]
             },
@@ -731,7 +731,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "pm.test('Just July to December 2025', () => pm.expect(body.map(p => p.name)).to.eql(['July to December 2025']));",
                       "pm.test('Holding just 2025-P0, for small producers', () => {",
                       "    pm.expect(body[0].dataPeriods.map(d => d.code)).to.eql(['2025-P0']);",
@@ -773,7 +773,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "pm.test('An empty list', () => pm.expect(pm.response.json()).to.eql([]));"
+                      "pm.test('An empty list', () => pm.expect(pm.response.json().items).to.eql([]));"
                     ]
                   }
                 }
@@ -797,12 +797,12 @@
                     }
                   ]
                 },
-                "description": "A code no submission period accepts gives an empty list, not a 404."
+                "description": "A code no submission period accepts gives empty `items`, not a 404."
               },
               "response": []
             },
             {
-              "name": "For submitter type: compliance scheme",
+              "name": "Tiles: compliance scheme",
               "event": [
                 {
                   "listen": "test",
@@ -810,7 +810,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -820,13 +820,13 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
@@ -858,14 +858,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -874,7 +873,7 @@
                     }
                   ]
                 },
-                "description": "The periods a compliance scheme can see now, as tiles, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
+                "description": "The periods a compliance scheme can see now, as tiles in `items`, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
               },
               "response": [
                 {
@@ -883,14 +882,13 @@
                     "method": "GET",
                     "header": [],
                     "url": {
-                      "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme",
+                      "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme",
                       "host": [
                         "{{baseUrl}}"
                       ],
                       "path": [
                         "submission-periods",
-                        "packaging",
-                        "for-submitter-type"
+                        "packaging-tiles"
                       ],
                       "query": [
                         {
@@ -899,7 +897,7 @@
                         }
                       ]
                     },
-                    "description": "The periods a compliance scheme can see now, as tiles, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
+                    "description": "The periods a compliance scheme can see now, as tiles in `items`, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
                   },
                   "status": "OK",
                   "code": 200,
@@ -911,12 +909,12 @@
                     }
                   ],
                   "cookie": [],
-                  "body": "[\n  {\n    \"name\": \"July to December 2025\",\n    \"year\": 2025,\n    \"openingDate\": \"2026-01-01T00:00:00\",\n    \"deadlineDate\": \"2026-04-01T23:59:00\",\n    \"isOpen\": true,\n    \"dataPeriods\": [\n      {\n        \"code\": \"2025-P0\",\n        \"shortCode\": \"P0\",\n        \"description\": \"January to December 2025\",\n        \"startDate\": \"2025-01-01\",\n        \"endDate\": \"2025-12-31\",\n        \"producerSize\": \"Small\"\n      },\n      {\n        \"code\": \"2025-H2\",\n        \"shortCode\": \"H2\",\n        \"description\": \"July to December 2025\",\n        \"startDate\": \"2025-07-01\",\n        \"endDate\": \"2025-12-31\",\n        \"producerSize\": \"Large\"\n      }\n    ]\n  }\n]"
+                  "body": "{\n  \"items\": [\n    {\n      \"name\": \"July to December 2025\",\n      \"year\": 2025,\n      \"openingDate\": \"2026-01-01T00:00:00+00:00\",\n      \"deadlineDate\": \"2026-04-01T23:59:00+01:00\",\n      \"isOpen\": true,\n      \"dataPeriods\": [\n        {\n          \"code\": \"2025-P0\",\n          \"shortCode\": \"P0\",\n          \"description\": \"January to December 2025\",\n          \"startDate\": \"2025-01-01\",\n          \"endDate\": \"2025-12-31\",\n          \"producerSize\": \"Small\"\n        },\n        {\n          \"code\": \"2025-H2\",\n          \"shortCode\": \"H2\",\n          \"description\": \"July to December 2025\",\n          \"startDate\": \"2025-07-01\",\n          \"endDate\": \"2025-12-31\",\n          \"producerSize\": \"Large\"\n        }\n      ]\n    }\n  ]\n}"
                 }
               ]
             },
             {
-              "name": "For submitter type: small direct producer",
+              "name": "Tiles: small direct producer",
               "event": [
                 {
                   "listen": "test",
@@ -924,7 +922,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -934,13 +932,13 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
@@ -965,14 +963,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer&producerSize=Small",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -990,7 +987,7 @@
               "response": []
             },
             {
-              "name": "For submitter type: direct producer of unknown size",
+              "name": "Tiles: direct producer of unknown size",
               "event": [
                 {
                   "listen": "test",
@@ -998,7 +995,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -1008,13 +1005,13 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
@@ -1032,14 +1029,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -1053,7 +1049,7 @@
               "response": []
             },
             {
-              "name": "For submitter type: no submitter type (400)",
+              "name": "Tiles: no submitter type (400)",
               "event": [
                 {
                   "listen": "test",
@@ -1063,7 +1059,9 @@
                       "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
                       "const problem = pm.response.json();",
                       "pm.test('The problem names SubmitterType', () => pm.expect(problem.errors).to.have.property('SubmitterType'));",
-                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));"
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is validation-error', () => pm.expect(problem.errorCode).to.eql('validation-error'));",
+                      "pm.test('fieldErrors says submitterType is missing', () => pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'missing' }]));"
                     ]
                   }
                 }
@@ -1072,14 +1070,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ]
                 },
                 "description": "`submitterType` is required."
@@ -1087,14 +1084,15 @@
               "response": []
             },
             {
-              "name": "For submitter type: unknown submitter type (400)",
+              "name": "Tiles: unknown submitter type (400)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('The errorCode is invalid-request', () => pm.expect(pm.response.json().errorCode).to.eql('invalid-request'));"
                     ]
                   }
                 }
@@ -1103,14 +1101,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=Regulator",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=Regulator",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -1124,14 +1121,19 @@
               "response": []
             },
             {
-              "name": "For submitter type: submitter type as a number (400)",
+              "name": "Tiles: submitter type as a number (400)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('fieldErrors says submitterType is invalid', () => {",
+                      "    const problem = pm.response.json();",
+                      "    pm.expect(problem.errorCode).to.eql('validation-error');",
+                      "    pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'invalid' }]);",
+                      "});"
                     ]
                   }
                 }
@@ -1140,14 +1142,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=7",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=7",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -1161,14 +1162,19 @@
               "response": []
             },
             {
-              "name": "For submitter type: unknown producer size (400)",
+              "name": "Tiles: unknown producer size (400)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('fieldErrors says producerSize is invalid', () => {",
+                      "    const problem = pm.response.json();",
+                      "    pm.expect(problem.errorCode).to.eql('validation-error');",
+                      "    pm.expect(problem.fieldErrors).to.eql([{ name: 'producerSize', errorCode: 'invalid' }]);",
+                      "});"
                     ]
                   }
                 }
@@ -1177,14 +1183,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer&producerSize=7",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=7",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -1202,7 +1207,7 @@
               "response": []
             },
             {
-              "name": "For submitter type: producer size for a compliance scheme (400)",
+              "name": "Tiles: producer size for a compliance scheme (400)",
               "event": [
                 {
                   "listen": "test",
@@ -1212,7 +1217,8 @@
                       "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
                       "const problem = pm.response.json();",
                       "pm.test('It is a problem details response', () => pm.expect(problem.status).to.eql(400));",
-                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));"
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is the business rule', () => pm.expect(problem.errorCode).to.eql('submission_periods.producer_size_not_for_compliance_schemes'));"
                     ]
                   }
                 }
@@ -1221,14 +1227,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme&producerSize=Large",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme&producerSize=Large",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -1246,7 +1251,7 @@
               "response": []
             },
             {
-              "name": "One period for submitter type: compliance scheme",
+              "name": "Tiles by name: compliance scheme",
               "event": [
                 {
                   "listen": "test",
@@ -1254,7 +1259,8 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const tile = pm.response.json();",
+                      "const items = pm.response.json().items;",
+                      "const tile = items[0];",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -1264,24 +1270,24 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
                       "};",
-                      "pm.test('One tile, as an object', () => {",
-                      "    pm.expect(tile).to.be.an('object').and.not.an('array');",
+                      "pm.test('One item', () => {",
+                      "    pm.expect(items).to.have.lengthOf(1);",
                       "    checkTile(tile);",
                       "});",
                       "pm.test('July to December 2025, open since 1 January 2026', () => {",
                       "    pm.expect(tile.name).to.eql('July to December 2025');",
-                      "    pm.expect(tile.openingDate).to.eql('2026-01-01T00:00:00');",
+                      "    pm.expect(tile.openingDate).to.eql('2026-01-01T00:00:00+00:00');",
                       "    pm.expect(tile.isOpen).to.be.true;",
                       "});",
                       "pm.test('Both its data periods: P0 and H2', () => pm.expect(tile.dataPeriods.map(d => d.shortCode)).to.eql(['P0', 'H2']));",
@@ -1298,36 +1304,39 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/July%20to%20December%202025/for-submitter-type?submitterType=ComplianceScheme",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme&name=July%20to%20December%202025",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "July%20to%20December%202025",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
                       "key": "submitterType",
                       "value": "ComplianceScheme"
+                    },
+                    {
+                      "key": "name",
+                      "value": "July to December 2025"
                     }
                   ]
                 },
-                "description": "One period as a submitter sees it, for the pages after a tile is chosen. The submission period is its name. Postman encodes the spaces."
+                "description": "One period as a submitter sees it, for the pages after a tile is chosen: the tiles list filtered by `name`, the submission period's name. It returns one item. Postman encodes the spaces."
               },
               "response": []
             },
             {
-              "name": "One period for submitter type: no data periods for this submitter (404)",
+              "name": "Tiles by name: no data periods for this submitter (no items)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No items', () => pm.expect(pm.response.json().items).to.eql([]));"
                     ]
                   }
                 }
@@ -1336,15 +1345,13 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/January%20to%20June%202025/for-submitter-type?submitterType=DirectProducer&producerSize=Small",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small&name=January%20to%20June%202025",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "January%20to%20June%202025",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -1354,22 +1361,27 @@
                     {
                       "key": "producerSize",
                       "value": "Small"
+                    },
+                    {
+                      "key": "name",
+                      "value": "January to June 2025"
                     }
                   ]
                 },
-                "description": "January to June 2025 only accepts H1, a large-producer data period, so a small producer can't see it."
+                "description": "January to June 2025 only accepts H1, a large-producer data period, so a small producer can't see it: no items, not a 404."
               },
               "response": []
             },
             {
-              "name": "One period for submitter type: unknown period (404)",
+              "name": "Tiles by name: unknown period (no items)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No items', () => pm.expect(pm.response.json().items).to.eql([]));"
                     ]
                   }
                 }
@@ -1378,29 +1390,31 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/January%20to%20June%202099/for-submitter-type?submitterType=DirectProducer",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&name=January%20to%20June%202099",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "January%20to%20June%202099",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
                       "key": "submitterType",
                       "value": "DirectProducer"
+                    },
+                    {
+                      "key": "name",
+                      "value": "January to June 2099"
                     }
                   ]
                 },
-                "description": "A period that doesn't exist, or isn't visible yet, is a 404. The API's own tests also check a period that isn't visible yet, with a fixed clock."
+                "description": "A period that doesn't exist, or isn't visible yet, gives no items. The API's own tests also check a period that isn't visible yet, with a fixed clock."
               },
               "response": []
             },
             {
-              "name": "One period for submitter type: no submitter type (400)",
+              "name": "Tiles by name: no submitter type (400)",
               "event": [
                 {
                   "listen": "test",
@@ -1410,7 +1424,9 @@
                       "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
                       "const problem = pm.response.json();",
                       "pm.test('The problem names SubmitterType', () => pm.expect(problem.errors).to.have.property('SubmitterType'));",
-                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));"
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is validation-error', () => pm.expect(problem.errorCode).to.eql('validation-error'));",
+                      "pm.test('fieldErrors says submitterType is missing', () => pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'missing' }]));"
                     ]
                   }
                 }
@@ -1419,15 +1435,19 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{baseUrl}}/submission-periods/packaging/July%20to%20December%202025/for-submitter-type",
+                  "raw": "{{baseUrl}}/submission-periods/packaging-tiles?name=July%20to%20December%202025",
                   "host": [
                     "{{baseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "July%20to%20December%202025",
-                    "for-submitter-type"
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "name",
+                      "value": "July to December 2025"
+                    }
                   ]
                 },
                 "description": "`submitterType` is required here too."
@@ -2031,7 +2051,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -2041,7 +2061,7 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "pm.test('The first period is January to June 2023', () => {",
                       "    pm.expect(body[0].name).to.eql('January to June 2023');",
                       "    pm.expect(body[0].year).to.eql(2023);",
@@ -2051,16 +2071,16 @@
                       "    body.forEach(p => {",
                       "        pm.expect(Object.keys(p)).to.have.members(['name', 'year', 'openingDate', 'visibleFromDate', 'deadlineDate', 'registrationYear', 'dataPeriods']);",
                       "        pm.expect(p.registrationYear, 'registrationYear is year + 1').to.eql(p.year + 1);",
-                      "        [p.openingDate, p.visibleFromDate, p.deadlineDate].forEach(d => pm.expect(d).to.match(localTime));",
-                      "        pm.expect(p.visibleFromDate <= p.openingDate, 'visible no later than it opens').to.be.true;",
-                      "        pm.expect(p.openingDate < p.deadlineDate, 'opens before its deadline').to.be.true;",
+                      "        [p.openingDate, p.visibleFromDate, p.deadlineDate].forEach(d => pm.expect(d).to.match(ukTime));",
+                      "        pm.expect(new Date(p.visibleFromDate) <= new Date(p.openingDate), 'visible no later than it opens').to.be.true;",
+                      "        pm.expect(new Date(p.openingDate) < new Date(p.deadlineDate), 'opens before its deadline').to.be.true;",
                       "        pm.expect(p.dataPeriods).to.be.an('array').that.is.not.empty;",
                       "        p.dataPeriods.forEach(checkDataPeriod);",
                       "    });",
                       "});",
                       "pm.test('Oldest first', () => {",
-                      "    const opening = body.map(p => p.openingDate);",
-                      "    pm.expect(opening).to.eql([...opening].sort());",
+                      "    const opening = body.map(p => Date.parse(p.openingDate));",
+                      "    pm.expect(opening).to.eql([...opening].sort((a, b) => a - b));",
                       "});",
                       "pm.test('May be cached privately for 5 minutes', () => {",
                       "    const cacheControl = pm.response.headers.get('Cache-Control') || '';",
@@ -2089,7 +2109,7 @@
                     "packaging"
                   ]
                 },
-                "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK local time."
+                "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time and carry the UK offset (+00:00 in winter, +01:00 in summer). The list is in `items`."
               },
               "response": [
                 {
@@ -2112,7 +2132,7 @@
                         "packaging"
                       ]
                     },
-                    "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK local time."
+                    "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time and carry the UK offset (+00:00 in winter, +01:00 in summer). The list is in `items`."
                   },
                   "status": "OK",
                   "code": 200,
@@ -2124,7 +2144,7 @@
                     }
                   ],
                   "cookie": [],
-                  "body": "[\n  {\n    \"name\": \"January to June 2023\",\n    \"year\": 2023,\n    \"openingDate\": \"2023-07-01T00:00:00\",\n    \"visibleFromDate\": \"2023-07-01T00:00:00\",\n    \"deadlineDate\": \"2023-10-01T23:59:00\",\n    \"registrationYear\": 2024,\n    \"dataPeriods\": [\n      {\n        \"code\": \"2023-P1\",\n        \"shortCode\": \"P1\",\n        \"description\": \"January to June 2023\",\n        \"startDate\": \"2023-01-01\",\n        \"endDate\": \"2023-06-30\",\n        \"producerSize\": \"Large\"\n      },\n      {\n        \"code\": \"2023-P2\",\n        \"shortCode\": \"P2\",\n        \"description\": \"March to June 2023\",\n        \"startDate\": \"2023-03-01\",\n        \"endDate\": \"2023-06-30\",\n        \"producerSize\": \"Large\"\n      }\n    ]\n  }\n]"
+                  "body": "{\n  \"items\": [\n    {\n      \"name\": \"January to June 2023\",\n      \"year\": 2023,\n      \"openingDate\": \"2023-07-01T00:00:00+01:00\",\n      \"visibleFromDate\": \"2023-07-01T00:00:00+01:00\",\n      \"deadlineDate\": \"2023-10-01T23:59:00+01:00\",\n      \"registrationYear\": 2024,\n      \"dataPeriods\": [\n        {\n          \"code\": \"2023-P1\",\n          \"shortCode\": \"P1\",\n          \"description\": \"January to June 2023\",\n          \"startDate\": \"2023-01-01\",\n          \"endDate\": \"2023-06-30\",\n          \"producerSize\": \"Large\"\n        },\n        {\n          \"code\": \"2023-P2\",\n          \"shortCode\": \"P2\",\n          \"description\": \"March to June 2023\",\n          \"startDate\": \"2023-03-01\",\n          \"endDate\": \"2023-06-30\",\n          \"producerSize\": \"Large\"\n        }\n      ]\n    }\n  ]\n}"
                 }
               ]
             },
@@ -2137,7 +2157,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "pm.test('Just July to December 2025', () => pm.expect(body.map(p => p.name)).to.eql(['July to December 2025']));",
                       "pm.test('Holding just 2025-P0, for small producers', () => {",
                       "    pm.expect(body[0].dataPeriods.map(d => d.code)).to.eql(['2025-P0']);",
@@ -2184,7 +2204,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "pm.test('An empty list', () => pm.expect(pm.response.json()).to.eql([]));"
+                      "pm.test('An empty list', () => pm.expect(pm.response.json().items).to.eql([]));"
                     ]
                   }
                 }
@@ -2213,12 +2233,12 @@
                     }
                   ]
                 },
-                "description": "A code no submission period accepts gives an empty list, not a 404."
+                "description": "A code no submission period accepts gives empty `items`, not a 404."
               },
               "response": []
             },
             {
-              "name": "For submitter type: compliance scheme",
+              "name": "Tiles: compliance scheme",
               "event": [
                 {
                   "listen": "test",
@@ -2226,7 +2246,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -2236,13 +2256,13 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
@@ -2279,14 +2299,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2295,7 +2314,7 @@
                     }
                   ]
                 },
-                "description": "The periods a compliance scheme can see now, as tiles, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
+                "description": "The periods a compliance scheme can see now, as tiles in `items`, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
               },
               "response": [
                 {
@@ -2309,14 +2328,13 @@
                       }
                     ],
                     "url": {
-                      "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme",
+                      "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme",
                       "host": [
                         "{{cdpBaseUrl}}"
                       ],
                       "path": [
                         "submission-periods",
-                        "packaging",
-                        "for-submitter-type"
+                        "packaging-tiles"
                       ],
                       "query": [
                         {
@@ -2325,7 +2343,7 @@
                         }
                       ]
                     },
-                    "description": "The periods a compliance scheme can see now, as tiles, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
+                    "description": "The periods a compliance scheme can see now, as tiles in `items`, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
                   },
                   "status": "OK",
                   "code": 200,
@@ -2337,12 +2355,12 @@
                     }
                   ],
                   "cookie": [],
-                  "body": "[\n  {\n    \"name\": \"July to December 2025\",\n    \"year\": 2025,\n    \"openingDate\": \"2026-01-01T00:00:00\",\n    \"deadlineDate\": \"2026-04-01T23:59:00\",\n    \"isOpen\": true,\n    \"dataPeriods\": [\n      {\n        \"code\": \"2025-P0\",\n        \"shortCode\": \"P0\",\n        \"description\": \"January to December 2025\",\n        \"startDate\": \"2025-01-01\",\n        \"endDate\": \"2025-12-31\",\n        \"producerSize\": \"Small\"\n      },\n      {\n        \"code\": \"2025-H2\",\n        \"shortCode\": \"H2\",\n        \"description\": \"July to December 2025\",\n        \"startDate\": \"2025-07-01\",\n        \"endDate\": \"2025-12-31\",\n        \"producerSize\": \"Large\"\n      }\n    ]\n  }\n]"
+                  "body": "{\n  \"items\": [\n    {\n      \"name\": \"July to December 2025\",\n      \"year\": 2025,\n      \"openingDate\": \"2026-01-01T00:00:00+00:00\",\n      \"deadlineDate\": \"2026-04-01T23:59:00+01:00\",\n      \"isOpen\": true,\n      \"dataPeriods\": [\n        {\n          \"code\": \"2025-P0\",\n          \"shortCode\": \"P0\",\n          \"description\": \"January to December 2025\",\n          \"startDate\": \"2025-01-01\",\n          \"endDate\": \"2025-12-31\",\n          \"producerSize\": \"Small\"\n        },\n        {\n          \"code\": \"2025-H2\",\n          \"shortCode\": \"H2\",\n          \"description\": \"July to December 2025\",\n          \"startDate\": \"2025-07-01\",\n          \"endDate\": \"2025-12-31\",\n          \"producerSize\": \"Large\"\n        }\n      ]\n    }\n  ]\n}"
                 }
               ]
             },
             {
-              "name": "For submitter type: small direct producer",
+              "name": "Tiles: small direct producer",
               "event": [
                 {
                   "listen": "test",
@@ -2350,7 +2368,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -2360,13 +2378,13 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
@@ -2396,14 +2414,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer&producerSize=Small",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2421,7 +2438,7 @@
               "response": []
             },
             {
-              "name": "For submitter type: direct producer of unknown size",
+              "name": "Tiles: direct producer of unknown size",
               "event": [
                 {
                   "listen": "test",
@@ -2429,7 +2446,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const body = pm.response.json();",
+                      "const body = pm.response.json().items;",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -2439,13 +2456,13 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
@@ -2468,14 +2485,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2489,7 +2505,7 @@
               "response": []
             },
             {
-              "name": "For submitter type: no submitter type (400)",
+              "name": "Tiles: no submitter type (400)",
               "event": [
                 {
                   "listen": "test",
@@ -2499,7 +2515,9 @@
                       "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
                       "const problem = pm.response.json();",
                       "pm.test('The problem names SubmitterType', () => pm.expect(problem.errors).to.have.property('SubmitterType'));",
-                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));"
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is validation-error', () => pm.expect(problem.errorCode).to.eql('validation-error'));",
+                      "pm.test('fieldErrors says submitterType is missing', () => pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'missing' }]));"
                     ]
                   }
                 }
@@ -2513,14 +2531,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ]
                 },
                 "description": "`submitterType` is required."
@@ -2528,14 +2545,15 @@
               "response": []
             },
             {
-              "name": "For submitter type: unknown submitter type (400)",
+              "name": "Tiles: unknown submitter type (400)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('The errorCode is invalid-request', () => pm.expect(pm.response.json().errorCode).to.eql('invalid-request'));"
                     ]
                   }
                 }
@@ -2549,14 +2567,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=Regulator",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=Regulator",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2570,14 +2587,19 @@
               "response": []
             },
             {
-              "name": "For submitter type: submitter type as a number (400)",
+              "name": "Tiles: submitter type as a number (400)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('fieldErrors says submitterType is invalid', () => {",
+                      "    const problem = pm.response.json();",
+                      "    pm.expect(problem.errorCode).to.eql('validation-error');",
+                      "    pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'invalid' }]);",
+                      "});"
                     ]
                   }
                 }
@@ -2591,14 +2613,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=7",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=7",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2612,14 +2633,19 @@
               "response": []
             },
             {
-              "name": "For submitter type: unknown producer size (400)",
+              "name": "Tiles: unknown producer size (400)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('fieldErrors says producerSize is invalid', () => {",
+                      "    const problem = pm.response.json();",
+                      "    pm.expect(problem.errorCode).to.eql('validation-error');",
+                      "    pm.expect(problem.fieldErrors).to.eql([{ name: 'producerSize', errorCode: 'invalid' }]);",
+                      "});"
                     ]
                   }
                 }
@@ -2633,14 +2659,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer&producerSize=7",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=7",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2658,7 +2683,7 @@
               "response": []
             },
             {
-              "name": "For submitter type: producer size for a compliance scheme (400)",
+              "name": "Tiles: producer size for a compliance scheme (400)",
               "event": [
                 {
                   "listen": "test",
@@ -2668,7 +2693,8 @@
                       "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
                       "const problem = pm.response.json();",
                       "pm.test('It is a problem details response', () => pm.expect(problem.status).to.eql(400));",
-                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));"
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is the business rule', () => pm.expect(problem.errorCode).to.eql('submission_periods.producer_size_not_for_compliance_schemes'));"
                     ]
                   }
                 }
@@ -2682,14 +2708,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme&producerSize=Large",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme&producerSize=Large",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2707,7 +2732,7 @@
               "response": []
             },
             {
-              "name": "One period for submitter type: compliance scheme",
+              "name": "Tiles by name: compliance scheme",
               "event": [
                 {
                   "listen": "test",
@@ -2715,7 +2740,8 @@
                     "type": "text/javascript",
                     "exec": [
                       "pm.test('200 OK', () => pm.response.to.have.status(200));",
-                      "const tile = pm.response.json();",
+                      "const items = pm.response.json().items;",
+                      "const tile = items[0];",
                       "const checkDataPeriod = (d) => {",
                       "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
                       "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
@@ -2725,24 +2751,24 @@
                       "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
                       "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
                       "};",
-                      "const localTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$/;",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
                       "const checkTile = (t) => {",
                       "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
                       "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
                       "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
-                      "    pm.expect(t.openingDate).to.match(localTime);",
-                      "    pm.expect(t.deadlineDate).to.match(localTime);",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
                       "    pm.expect(t.isOpen).to.be.a('boolean');",
                       "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
                       "    t.dataPeriods.forEach(checkDataPeriod);",
                       "};",
-                      "pm.test('One tile, as an object', () => {",
-                      "    pm.expect(tile).to.be.an('object').and.not.an('array');",
+                      "pm.test('One item', () => {",
+                      "    pm.expect(items).to.have.lengthOf(1);",
                       "    checkTile(tile);",
                       "});",
                       "pm.test('July to December 2025, open since 1 January 2026', () => {",
                       "    pm.expect(tile.name).to.eql('July to December 2025');",
-                      "    pm.expect(tile.openingDate).to.eql('2026-01-01T00:00:00');",
+                      "    pm.expect(tile.openingDate).to.eql('2026-01-01T00:00:00+00:00');",
                       "    pm.expect(tile.isOpen).to.be.true;",
                       "});",
                       "pm.test('Both its data periods: P0 and H2', () => pm.expect(tile.dataPeriods.map(d => d.shortCode)).to.eql(['P0', 'H2']));",
@@ -2764,36 +2790,39 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/July%20to%20December%202025/for-submitter-type?submitterType=ComplianceScheme",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme&name=July%20to%20December%202025",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "July%20to%20December%202025",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
                       "key": "submitterType",
                       "value": "ComplianceScheme"
+                    },
+                    {
+                      "key": "name",
+                      "value": "July to December 2025"
                     }
                   ]
                 },
-                "description": "One period as a submitter sees it, for the pages after a tile is chosen. The submission period is its name. Postman encodes the spaces."
+                "description": "One period as a submitter sees it, for the pages after a tile is chosen: the tiles list filtered by `name`, the submission period's name. It returns one item. Postman encodes the spaces."
               },
               "response": []
             },
             {
-              "name": "One period for submitter type: no data periods for this submitter (404)",
+              "name": "Tiles by name: no data periods for this submitter (no items)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No items', () => pm.expect(pm.response.json().items).to.eql([]));"
                     ]
                   }
                 }
@@ -2807,15 +2836,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/January%20to%20June%202025/for-submitter-type?submitterType=DirectProducer&producerSize=Small",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small&name=January%20to%20June%202025",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "January%20to%20June%202025",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
@@ -2825,22 +2852,27 @@
                     {
                       "key": "producerSize",
                       "value": "Small"
+                    },
+                    {
+                      "key": "name",
+                      "value": "January to June 2025"
                     }
                   ]
                 },
-                "description": "January to June 2025 only accepts H1, a large-producer data period, so a small producer can't see it."
+                "description": "January to June 2025 only accepts H1, a large-producer data period, so a small producer can't see it: no items, not a 404."
               },
               "response": []
             },
             {
-              "name": "One period for submitter type: unknown period (404)",
+              "name": "Tiles by name: unknown period (no items)",
               "event": [
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No items', () => pm.expect(pm.response.json().items).to.eql([]));"
                     ]
                   }
                 }
@@ -2854,29 +2886,31 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/January%20to%20June%202099/for-submitter-type?submitterType=DirectProducer",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&name=January%20to%20June%202099",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "January%20to%20June%202099",
-                    "for-submitter-type"
+                    "packaging-tiles"
                   ],
                   "query": [
                     {
                       "key": "submitterType",
                       "value": "DirectProducer"
+                    },
+                    {
+                      "key": "name",
+                      "value": "January to June 2099"
                     }
                   ]
                 },
-                "description": "A period that doesn't exist, or isn't visible yet, is a 404. The API's own tests also check a period that isn't visible yet, with a fixed clock."
+                "description": "A period that doesn't exist, or isn't visible yet, gives no items. The API's own tests also check a period that isn't visible yet, with a fixed clock."
               },
               "response": []
             },
             {
-              "name": "One period for submitter type: no submitter type (400)",
+              "name": "Tiles by name: no submitter type (400)",
               "event": [
                 {
                   "listen": "test",
@@ -2886,7 +2920,9 @@
                       "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
                       "const problem = pm.response.json();",
                       "pm.test('The problem names SubmitterType', () => pm.expect(problem.errors).to.have.property('SubmitterType'));",
-                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));"
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is validation-error', () => pm.expect(problem.errorCode).to.eql('validation-error'));",
+                      "pm.test('fieldErrors says submitterType is missing', () => pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'missing' }]));"
                     ]
                   }
                 }
@@ -2900,15 +2936,19 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging/July%20to%20December%202025/for-submitter-type",
+                  "raw": "{{cdpBaseUrl}}/submission-periods/packaging-tiles?name=July%20to%20December%202025",
                   "host": [
                     "{{cdpBaseUrl}}"
                   ],
                   "path": [
                     "submission-periods",
-                    "packaging",
-                    "July%20to%20December%202025",
-                    "for-submitter-type"
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "name",
+                      "value": "July to December 2025"
+                    }
                   ]
                 },
                 "description": "`submitterType` is required here too."

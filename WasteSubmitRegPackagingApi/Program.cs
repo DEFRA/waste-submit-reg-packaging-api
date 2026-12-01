@@ -56,7 +56,8 @@ static void ConfigureServices(WebApplicationBuilder builder)
     // Trust material must be loaded before anything creates outbound connections.
     services.LoadCustomTrustStoreFromEnvironment();
 
-    services.AddProblemDetails();
+    // Every 400 carries an errorCode, and field validation lists fieldErrors (the API conventions).
+    services.AddProblemDetails(options => options.CustomizeProblemDetails = ProblemErrorCodes.Add);
     services.AddValidation();
 
     services.AddHttpContextAccessor();

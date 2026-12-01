@@ -67,11 +67,11 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.BadRequest, withoutUser.StatusCode);
         using var missing = await Json(withoutUser);
-        Assert.Equal("user.missing", missing.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.missing", missing.RootElement.GetProperty("errorCode").GetString());
 
         Assert.Equal(HttpStatusCode.Forbidden, producerOnRegulatorView.StatusCode);
         using var wrongKind = await Json(producerOnRegulatorView);
-        Assert.Equal("user.regulators_only", wrongKind.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.regulators_only", wrongKind.RootElement.GetProperty("errorCode").GetString());
     }
 
     [Theory]
@@ -91,7 +91,7 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var problem = await Json(response);
-        Assert.Equal("user.missing", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.missing", problem.RootElement.GetProperty("errorCode").GetString());
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var problem = await Json(response);
-        Assert.Equal("user.missing", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.missing", problem.RootElement.GetProperty("errorCode").GetString());
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var problem = await Json(response);
-        Assert.Equal("user.missing", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.missing", problem.RootElement.GetProperty("errorCode").GetString());
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using var problem = await Json(response);
-        Assert.Equal("user.regulators_only", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.regulators_only", problem.RootElement.GetProperty("errorCode").GetString());
         Assert.Equal(RegistrationStatus.SubmittedForApproval, await StatusAsync(submission.Id));
     }
 
@@ -152,7 +152,7 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using var problem = await Json(response);
-        Assert.Equal("user.producers_only", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("user.producers_only", problem.RootElement.GetProperty("errorCode").GetString());
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class RegistrationEndpointsTest(ChangelogDatabase database) : ICla
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using var problem = await Json(response);
-        Assert.Equal("registration.decision_not_allowed", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("registration.decision_not_allowed", problem.RootElement.GetProperty("errorCode").GetString());
     }
 
     [Fact]
