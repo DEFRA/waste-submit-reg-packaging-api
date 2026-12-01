@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): the number of uploads started, on the submission row.
+
+  An upload only inserts a pkg_submission_file row, so by itself it never updates pkg_packaging_submission and the
+  row version (xmin) is never checked. Counting the upload on the submission row makes every upload an update of
+  it, so an upload and a submit that overlap can't both be saved. See docs/packaging_workflow.md.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0006-submission-upload-count" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE pkg_packaging_submission ADD COLUMN upload_count integer NOT NULL DEFAULT 0;
+
+            UPDATE pkg_packaging_submission s
+               SET upload_count = (SELECT count(*) FROM pkg_submission_file f WHERE f.packaging_submission_id = s.id);
+
+            ALTER TABLE pkg_packaging_submission ALTER COLUMN upload_count DROP DEFAULT;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

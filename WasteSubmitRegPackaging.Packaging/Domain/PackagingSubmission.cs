@@ -46,6 +46,12 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
 
     public PackagingSubmissionStatus Status { get; private set; }
 
+    /// <summary>
+    /// The number of uploads started. It is here so that every upload changes the submission's own row, which is the
+    /// row the version check is on: an upload and a submit that overlap can't both be saved.
+    /// </summary>
+    public int UploadCount { get; private set; }
+
     public Guid CreatedByUserId { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -132,6 +138,7 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
 
         var file = new SubmissionFile(CurrentCycle.Id, callbackToken, startedBy.UserId, now);
         _files.Add(file);
+        UploadCount++;
         return file;
     }
 
