@@ -4,7 +4,8 @@ using WasteSubmitRegPackagingApi.Obligations.Models;
 namespace WasteSubmitRegPackagingApi.Obligations.Services;
 
 /// <summary>
-/// One row from epr-common-data-api's <c>v1/pom/approved-submissions/{periodYear}</c> endpoint: a single
+/// One row from epr-common-data-api's <c>v1/pom/approved-submissions/{periodYear}</c> endpoint, or its
+/// <c>/organisation/{organisationId}</c> variant, which returns the same shape: a single
 /// producer/material combination, carrying that producer's current obligation state (consistent across all
 /// of its material rows, since the underlying stored procedure keeps at most one obligation row per producer).
 /// </summary>

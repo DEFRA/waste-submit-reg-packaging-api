@@ -145,6 +145,18 @@ public class CommonDataApiApprovedSubmissionsProviderTest
     }
 
     [Fact]
+    public async Task Filtered_method_requests_the_single_organisation_endpoint()
+    {
+        var (provider, handler) = CreateProvider("[]");
+
+        await provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            "https://common-data-api.test/api/submissions/v1/pom/approved-submissions/2024/organisation/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            handler.LastRequest?.RequestUri?.ToString());
+    }
+
+    [Fact]
     public async Task Requests_the_endpoint_for_the_given_year()
     {
         var (provider, handler) = CreateProvider("[]");
