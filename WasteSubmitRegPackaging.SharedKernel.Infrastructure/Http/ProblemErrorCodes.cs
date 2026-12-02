@@ -21,7 +21,17 @@ public static class ProblemFields
 ///   <item>field validation: <c>validation-error</c>, with <c>fieldErrors</c> beside the framework's <c>errors</c>;</item>
 ///   <item>a request that can't be read, for example an unknown enum value: <c>invalid-request</c>.</item>
 /// </list>
-/// Other statuses are left alone.
+/// Other statuses are left alone. <see cref="BadRequestProblem"/> describes the result in the OpenAPI document.
+/// <para>
+/// Two assumptions, both true today and neither checked by anything:
+/// <list type="bullet">
+///   <item><c>missing</c> is recognised by the framework's own required-field message. A field with
+///   <c>[Required(ErrorMessage = ...)]</c> or <c>[Display(Name = ...)]</c> has a different message, and would be
+///   reported as <c>invalid</c>.</item>
+///   <item>A field's name is the C# property name in camelCase. A request property bound under another name
+///   (<c>[FromQuery(Name = ...)]</c>, <c>[JsonPropertyName]</c>) would be reported under the wrong name.</item>
+/// </list>
+/// </para>
 /// </summary>
 public static class ProblemErrorCodes
 {
@@ -59,11 +69,17 @@ public static class ProblemErrorCodes
             .ToArray();
     }
 
-    /// <summary>The framework names a field as the C# property ("Form.File"); the JSON name is camelCase ("form.file").</summary>
+    /// <summary>
+    /// The framework names a field as the C# property ("Form.File"); the JSON name is camelCase ("form.file"). It
+    /// assumes the request names the field as the property does: see the class summary.
+    /// </summary>
     private static string CamelCase(string field) =>
         string.Join('.', field.Split('.').Select(JsonNamingPolicy.CamelCase.ConvertName));
 
-    /// <summary>True when one of the messages is the framework's own required-field message for this field.</summary>
+    /// <summary>
+    /// True when one of the messages is the framework's own required-field message for this field. It assumes the
+    /// default message and no display name: see the class summary.
+    /// </summary>
     private static bool IsMissing(string field, string[] messages) =>
         messages.Contains(s_required.FormatErrorMessage(field.Split('.')[^1]));
 }

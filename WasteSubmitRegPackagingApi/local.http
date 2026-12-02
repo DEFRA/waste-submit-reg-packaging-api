@@ -167,15 +167,15 @@ GET {{base}}/submission-periods/packaging?periodCode=2025-P0
 Authorization: {{auth}}
 
 ### Tiles for a compliance scheme: every visible period, H2 and P0 together
-GET {{base}}/submission-periods/packaging/for-submitter-type?submitterType=ComplianceScheme
+GET {{base}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme
 Authorization: {{auth}}
 
 ### Tiles for a small direct producer: only the periods that accept P0
-GET {{base}}/submission-periods/packaging/for-submitter-type?submitterType=DirectProducer&producerSize=Small
+GET {{base}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small
 Authorization: {{auth}}
 
 ### One tile after it's chosen ("before you start"): July to December 2025 for a large producer, H2 only
-GET {{base}}/submission-periods/packaging/July%20to%20December%202025/for-submitter-type?submitterType=DirectProducer&producerSize=Large
+GET {{base}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Large&name=July%20to%20December%202025
 Authorization: {{auth}}
 
 ### Producer resubmission fee (flat): 80700 pence in 2026. The inputs are pencilled in; this will take a packagingSubmissionId

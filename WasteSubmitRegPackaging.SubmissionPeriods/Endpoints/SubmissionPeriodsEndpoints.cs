@@ -50,7 +50,7 @@ internal static class SubmissionPeriodsEndpoints
         group.MapGet("/packaging", GetPackagingSubmissionPeriods)
             .WithName("GetPackagingSubmissionPeriods")
             .WithSummary("Every packaging submission period, each with the data periods it accepts")
-            .WithDescription("For services. Replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK local time.");
+            .WithDescription("For services. Replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time with the UK offset.");
 
         group.MapGet("/packaging-tiles", GetPackagingSubmissionPeriodTiles)
             .WithName("GetPackagingSubmissionPeriodTiles")
@@ -61,8 +61,9 @@ internal static class SubmissionPeriodsEndpoints
                 "With name, only that submission period (for example 'January to June 2026'): one item, or none if it " +
                 "doesn't exist, isn't visible yet, or has no data periods for this submitter. " +
                 "Times are UK time with the UK offset. Dates and codes, not sentences, so the frontend can render English and Welsh. " +
-                "A 400 has an errorCode, and fieldErrors naming each invalid query parameter.")
-            .ProducesValidationProblem();
+                "A 400 has an errorCode. For validation-error, fieldErrors names each invalid query parameter; " +
+                "for invalid-request (a value that isn't one of the enum's names) it doesn't say which.")
+            .ProducesBadRequestProblem();
     }
 
     private static async Task<Results<Ok<ItemsResponse<RegistrationSubmissionPeriod>>, ProblemHttpResult>> GetRegistrationSubmissionPeriods(
