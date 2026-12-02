@@ -161,7 +161,7 @@
           "Submission periods"
         ],
         "summary": "Every packaging submission period, each with the data periods it accepts",
-        "description": "For services. Replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK local time.",
+        "description": "For services. Replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time with the UK offset.",
         "operationId": "GetPackagingSubmissionPeriods",
         "parameters": [
           {
@@ -178,10 +178,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PackagingSubmissionPeriod"
-                  }
+                  "$ref": "#/components/schemas/ItemsResponseOfPackagingSubmissionPeriod"
                 }
               }
             }
@@ -200,14 +197,14 @@
         ]
       }
     },
-    "/submission-periods/packaging/for-submitter-type": {
+    "/submission-periods/packaging-tiles": {
       "get": {
         "tags": [
           "Submission periods"
         ],
         "summary": "The packaging submission periods a direct producer or compliance scheme can see now, as tiles",
-        "description": "Newest year first. Each period lists the data periods this submitter can report (H1, H2, P0 ...). A compliance scheme gets every size; a direct producer gets only its size when producerSize is given. Times are UK local time. Dates and codes, not sentences, so the frontend can render English and Welsh.",
-        "operationId": "GetPackagingSubmissionPeriodsForSubmitterType",
+        "description": "Newest year first. Each period lists the data periods this submitter can report (H1, H2, P0 ...). A compliance scheme gets every size; a direct producer gets only its size when producerSize is given. With name, only that submission period (for example 'January to June 2026'): one item, or none if it doesn't exist, isn't visible yet, or has no data periods for this submitter. Times are UK time with the UK offset. Dates and codes, not sentences, so the frontend can render English and Welsh. A 400 has an errorCode. For validation-error, fieldErrors names each invalid query parameter; for invalid-request (a value that isn't one of the enum's names) it doesn't say which.",
+        "operationId": "GetPackagingSubmissionPeriodTiles",
         "parameters": [
           {
             "name": "submitterType",
@@ -223,77 +220,13 @@
             "schema": {
               "$ref": "#/components/schemas/ProducerSize"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PackagingSubmissionPeriodTile"
-                  }
-                }
-              }
-            }
           },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or wrong client credentials."
-          },
-          "403": {
-            "description": "The client doesn't have the scope this endpoint needs."
-          }
-        },
-        "security": [
           {
-            "basic": []
-          }
-        ]
-      }
-    },
-    "/submission-periods/packaging/{submissionPeriod}/for-submitter-type": {
-      "get": {
-        "tags": [
-          "Submission periods"
-        ],
-        "summary": "One packaging submission period as a submitter sees it, for the pages after a tile is chosen",
-        "description": "The submission period is its name, for example 'January to June 2026'. 404 if it doesn't exist, isn't visible yet, or has no data periods for this submitter.",
-        "operationId": "GetPackagingSubmissionPeriodForSubmitterType",
-        "parameters": [
-          {
-            "name": "submissionPeriod",
-            "in": "path",
-            "required": true,
+            "name": "name",
+            "in": "query",
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "submitterType",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/SubmissionPeriodsSubmitterType"
-            }
-          },
-          {
-            "name": "producerSize",
-            "in": "query",
-            "schema": {
-              "$ref": "#/components/schemas/ProducerSize"
-            }
           }
         ],
         "responses": {
@@ -302,7 +235,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PackagingSubmissionPeriodTile"
+                  "$ref": "#/components/schemas/ItemsResponseOfPackagingSubmissionPeriodTile"
                 }
               }
             }
@@ -312,17 +245,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/BadRequestProblem"
                 }
               }
             }
@@ -370,25 +293,10 @@
           }
         }
       },
-      "DescribeResponse": {
+      "BadRequestProblem": {
         "required": [
-          "service"
+          "errorCode"
         ],
-        "type": "object",
-        "properties": {
-          "service": {
-            "type": "string"
-          }
-        }
-      },
-      "EventAction": {
-        "enum": [
-          "Joined",
-          "Left"
-        ],
-        "type": "string"
-      },
-      "HttpValidationProblemDetails": {
         "type": "object",
         "properties": {
           "type": {
@@ -422,6 +330,20 @@
               "string"
             ]
           },
+          "errorCode": {
+            "type": "string",
+            "description": "What was wrong, as a stable code to switch on: validation-error (see fieldErrors), invalid-request (the request couldn't be read, for example an unknown enum value), or a business rule's own code."
+          },
+          "fieldErrors": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "description": "With validation-error only: each invalid field. Not sent when the request couldn't be read."
+          },
           "errors": {
             "type": "object",
             "additionalProperties": {
@@ -430,6 +352,41 @@
                 "type": "string"
               }
             }
+          }
+        }
+      },
+      "DescribeResponse": {
+        "required": [
+          "service"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          }
+        }
+      },
+      "EventAction": {
+        "enum": [
+          "Joined",
+          "Left"
+        ],
+        "type": "string"
+      },
+      "FieldError": {
+        "required": [
+          "name",
+          "errorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The field, as the request names it, for example submitterType."
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "missing when a required field wasn't sent, otherwise invalid."
           }
         }
       },
@@ -443,6 +400,36 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ApprovedSubmission"
+            },
+            "description": "The results."
+          }
+        }
+      },
+      "ItemsResponseOfPackagingSubmissionPeriod": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackagingSubmissionPeriod"
+            },
+            "description": "The results."
+          }
+        }
+      },
+      "ItemsResponseOfPackagingSubmissionPeriodTile": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackagingSubmissionPeriodTile"
             },
             "description": "The results."
           }

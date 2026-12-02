@@ -210,8 +210,11 @@ automatically by `AddHandlersFromAssembly`. There is no mediator library; endpoi
 | Handler | Application rules: own organisation, required-when rules, anything that needs the database | 400, 403 or 404 `ProblemDetails` |
 | Aggregate | Invariants: is this transition allowed now? | 409 `ProblemDetails` |
 
-Expected failures are returned as `Result`/`Error` values, never thrown. Every error has a stable `code`
+Expected failures are returned as `Result`/`Error` values, never thrown. Every error has a stable `errorCode`
 (for example `registration.decision_not_allowed`) in the ProblemDetails, so the frontends can switch on it.
+A 400 the framework writes gets one too (`ProblemErrorCodes`): `validation-error` for field validation, with
+`fieldErrors` (`[{ "name": "submitterType", "errorCode": "missing" }]`) beside the framework's `errors`, and
+`invalid-request` for a request that can't be read.
 Exceptions are kept for bugs and infrastructure faults, and become a 500.
 
 > **Gotcha found while building this:** the .NET 10 validation source generator silently **skips internal
@@ -262,7 +265,8 @@ Other module ◀── Contract DTO ◀──(Infrastructure/<Module>ModuleApi)�
    domain enums to the contract's own enums with an exhaustive `switch` that throws on an unknown value. Adding a
    domain status then fails loudly instead of leaking through. See `RegistrationModuleApi.ToContract`.
 4. **Result → HTTP, in the endpoint.** Success is `TypedResults.Ok(view)`, `Created(...)` or `NoContent()`. A
-   failure is `result.Error.ToProblem()`, which returns ProblemDetails with a stable `code`.
+   failure is `result.Error.ToProblem()`, which returns ProblemDetails with a stable `errorCode`. A list is
+   returned as `ItemsResponse.Of(list)`: `{ "items": [...] }`, never a bare array.
 
 ### Rules
 - **One DTO per use case, kept in that use case's folder.** Don't share a "RegistrationDto" across endpoints. Two
@@ -427,18 +431,20 @@ SubmissionPeriods (period_*):
 - **No validation error codes.** Today's per-period codes (54, 55, 65 ... 89) were config for the POM validation
   function. The validation project in this service owns its error codes in code: it checks a file's period codes
   against the chosen period's data periods (and the producer's size), with one stable error code.
-- **Over HTTP** there are, for frontends and services (`read` scope, no user headers):
+- **Over HTTP** there are, for frontends and services (`read` scope, no user headers). Each list is returned as
+  `{ "items": [...] }`:
   - `GET /submission-periods/registration?registrationYear=`: the registration submission periods, as the payment
     facade's `submission-periods` endpoint gives the frontend today.
   - `GET /submission-periods/packaging?periodCode=`: every packaging submission period, for services; with a code,
     just the submission period and dates for that code.
-  - `GET /submission-periods/packaging/for-submitter-type?submitterType=DirectProducer|ComplianceScheme&producerSize=Large|Small`:
+  - `GET /submission-periods/packaging-tiles?submitterType=DirectProducer|ComplianceScheme&producerSize=Large|Small`:
     the tiles for the packaging data page. Only periods visible now (UK time), newest year first, each with the data
     periods this submitter reports and `isOpen`. A compliance scheme gets every size; a direct producer gets only its
     size when `producerSize` is given (a small producer: only P0 tiles).
-  - `GET /submission-periods/packaging/{submissionPeriod}/for-submitter-type?...` (for example
-    `/packaging/January%20to%20June%202026/for-submitter-type`): one period, for the pages after a tile is chosen
-    ("January to June 2026 (H1)" is the data period's dates plus its `shortCode`). 404 if this submitter can't see it.
+  - The same with `&name=January%20to%20June%202026`: that one period, for the pages after a tile is chosen
+    ("January to June 2026 (H1)" is the data period's dates plus its `shortCode`). One item, or none if this
+    submitter can't see it.
+  - Packaging submission period times are UK time and carry the UK offset (`+00:00` in winter, `+01:00` in summer).
   - `POST /fees/packaging-resubmission`.
 
   The period endpoints return dates and codes, not sentences, so the frontend writes the English and Welsh text.
@@ -525,7 +531,7 @@ as easily as a frontend:
   new version. Pin the shape with an endpoint test (see [DTOs and mapping](#dtos-and-mapping)).
 - **Versioning.** If a breaking change is unavoidable, add a new route (`/v2/...`) alongside the old one until
   every caller has moved.
-- **Codes, not text.** Errors carry a stable `code`, and values are codes (`GB-ENG`, `Granted`), so callers
+- **Codes, not text.** Errors carry a stable `errorCode`, and values are codes (`GB-ENG`, `Granted`), so callers
   (and the Welsh frontend) map them to text themselves.
 - **No user headers for service calls.** The `X-User-`* headers identify a person acting in a frontend.
   Reads of shared data (fees, submission periods) don't need them. Only endpoints marked `.RequireProducer()` or

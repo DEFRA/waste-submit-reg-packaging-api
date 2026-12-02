@@ -83,7 +83,7 @@ internal sealed class RequireUserFilter(UserType required) : IEndpointFilter
                 title: $"Only a {required.ToString().ToLowerInvariant()} user can do this",
                 extensions: new Dictionary<string, object?>
                 {
-                    ["code"] = required == UserType.Producer ? "user.producers_only" : "user.regulators_only"
+                    [ProblemFields.ErrorCode] = required == UserType.Producer ? "user.producers_only" : "user.regulators_only"
                 });
         }
 
@@ -95,7 +95,7 @@ internal sealed class RequireUserFilter(UserType required) : IEndpointFilter
             statusCode: StatusCodes.Status400BadRequest,
             title: "Missing or invalid user",
             detail: $"Send {expected}.",
-            extensions: new Dictionary<string, object?> { ["code"] = "user.missing" });
+            extensions: new Dictionary<string, object?> { [ProblemFields.ErrorCode] = "user.missing" });
     }
 }
 

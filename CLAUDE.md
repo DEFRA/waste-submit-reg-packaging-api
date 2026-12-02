@@ -30,7 +30,8 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
    and **`.Unpublished()`**, and `.RequireAuthorization(ModulePolicies.Read)` for a query or `ModulePolicies.Write` for
    a command. It maps the request to a command or query, calls the handler, and returns
    `result.IsSuccess ? TypedResults.X(...) : result.Error.ToProblem()`. Add `.RequireProducer()` or
-   `.RequireRegulator()` when a user acts or reads one organisation's data.
+   `.RequireRegulator()` when a user acts or reads one organisation's data. A list is returned as
+   `ItemsResponse.Of(list)`, which is `{ "items": [...] }`, never a bare array, so paging can be added later.
 3. **Command or query, and its handler:** one folder per use case under `Application/Commands/<UseCase>/` or
    `Application/Queries/<UseCase>/`, with `internal sealed` records and the handler together. Application rules go here
    (own organisation, required-when rules, anything that needs the database). Handlers are registered automatically.
@@ -39,7 +40,8 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
    Registration's history is a row in `reg_registration_submission_event`. Packaging has no events table: its file
    and cycle rows are the history, so don't add one.
 5. **Errors:** return a `Result`/`Error` and never throw for expected failures. Errors live in the module's
-   `XxxErrors` class with a stable code (`registration.not_found`), because callers switch on the codes.
+   `XxxErrors` class with a stable code (`registration.not_found`), because callers switch on the codes. The
+   code is the `errorCode` field of the error body; field validation also lists `fieldErrors`.
 6. **Persistence:** go through the module's repository or `DbContext`. Schema and reference data change through a new
    Liquibase changeset in `changelog/changes/<module>/`, with id `<module>-<NNNN>-<what>`, included from
    `changelog/db.changelog.xml`. Never edit a changeset that has been applied. Columns are snake_case.

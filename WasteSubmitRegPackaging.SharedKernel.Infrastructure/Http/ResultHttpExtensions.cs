@@ -6,7 +6,7 @@ namespace WasteSubmitRegPackaging.SharedKernel.Infrastructure.Http;
 
 /// <summary>
 /// The single place a failed <see cref="Result"/> becomes an HTTP response. Every error is an RFC 9457
-/// ProblemDetails with a stable <c>code</c> extension, so the frontends can tell errors apart without
+/// ProblemDetails with a stable <c>errorCode</c> extension, so the frontends can tell errors apart without
 /// parsing messages.
 /// </summary>
 public static class ResultHttpExtensions
@@ -16,7 +16,7 @@ public static class ResultHttpExtensions
             statusCode: StatusCode(error.Type),
             title: Title(error.Type),
             detail: error.Message,
-            extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+            extensions: new Dictionary<string, object?> { [ProblemFields.ErrorCode] = error.Code });
 
     private static int StatusCode(ErrorType type) => type switch
     {

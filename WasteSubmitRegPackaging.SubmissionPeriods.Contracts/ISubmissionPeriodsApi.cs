@@ -33,7 +33,7 @@ public sealed record RegistrationSubmissionPeriod(
 /// <summary>
 /// A packaging submission period: when packaging data is submitted ("July to December 2025"), and the data periods
 /// it accepts. As configured in the packaging frontend and the POM validation function today. The times are UK
-/// local time, as written in that config.
+/// time and carry the UK offset for that date (+00:00 in winter, +01:00 in summer).
 /// </summary>
 /// <param name="Name">For example "July to December 2025". It is also the key the submissions API stores today.</param>
 /// <param name="Year">The year the data is for.</param>
@@ -42,9 +42,9 @@ public sealed record RegistrationSubmissionPeriod(
 public sealed record PackagingSubmissionPeriod(
     string Name,
     int Year,
-    DateTime OpeningDate,
-    DateTime VisibleFromDate,
-    DateTime DeadlineDate,
+    DateTimeOffset OpeningDate,
+    DateTimeOffset VisibleFromDate,
+    DateTimeOffset DeadlineDate,
     int RegistrationYear,
     IReadOnlyList<PackagingDataPeriod> DataPeriods);
 
@@ -80,7 +80,7 @@ public enum SubmitterType
 
 /// <summary>
 /// A packaging submission period as one submitter sees it: a tile on the packaging data page. Only periods that are
-/// visible now are returned. Times are UK local time.
+/// visible now are returned. Times are UK time and carry the UK offset for that date.
 /// </summary>
 /// <param name="Name">For example "January to June 2026". It is also the key the submissions API stores today.</param>
 /// <param name="Year">The year the data is for.</param>
@@ -89,7 +89,7 @@ public enum SubmitterType
 public sealed record PackagingSubmissionPeriodTile(
     string Name,
     int Year,
-    DateTime OpeningDate,
-    DateTime DeadlineDate,
+    DateTimeOffset OpeningDate,
+    DateTimeOffset DeadlineDate,
     bool IsOpen,
     IReadOnlyList<PackagingDataPeriod> DataPeriods);

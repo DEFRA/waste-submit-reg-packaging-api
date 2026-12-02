@@ -342,6 +342,6 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     private static async Task<string?> Code(HttpResponseMessage response)
     {
         using var problem = await Json(response);
-        return problem.RootElement.GetProperty("code").GetString();
+        return problem.RootElement.GetProperty("errorCode").GetString();
     }
 }

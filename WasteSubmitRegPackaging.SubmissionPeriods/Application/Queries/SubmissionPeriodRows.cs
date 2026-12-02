@@ -25,10 +25,20 @@ internal sealed class RegistrationSubmissionPeriodRow
 
 /// <summary>
 /// A row of <c>period_packaging_submission_period</c>: when packaging data is submitted. The times are timestamp
-/// without time zone (UK time, as in today's config), so they're DateTime.
+/// without time zone (UK time, as in today's config), so they're DateTime. They leave the module with the UK offset
+/// for that date, so a caller is never left to guess the time zone.
 /// </summary>
 internal sealed class PackagingSubmissionPeriodRow
 {
+    private static readonly TimeZoneInfo s_ukTime = TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
+
+    /// <summary>A stored UK local time with its offset: +00:00 in winter, +01:00 in summer.</summary>
+    public static DateTimeOffset InUkTime(DateTime ukLocal)
+    {
+        var unspecified = DateTime.SpecifyKind(ukLocal, DateTimeKind.Unspecified);
+        return new DateTimeOffset(unspecified, s_ukTime.GetUtcOffset(unspecified));
+    }
+
     public string Name { get; init; } = "";
     public int Year { get; init; }
     public DateTime VisibleFromDate { get; init; }
@@ -48,7 +58,8 @@ internal sealed class PackagingSubmissionPeriodRow
         return periods
             .Where(p => bySubmissionPeriod.Contains(p.Name))
             .Select(p => new PackagingSubmissionPeriod(
-                p.Name, p.Year, p.OpeningDate, p.VisibleFromDate, p.DeadlineDate, p.RegistrationYear,
+                p.Name, p.Year, InUkTime(p.OpeningDate), InUkTime(p.VisibleFromDate), InUkTime(p.DeadlineDate),
+                p.RegistrationYear,
                 bySubmissionPeriod[p.Name].Select(d => d.ToDataPeriod()).ToList()))
             .ToList();
     }
