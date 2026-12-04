@@ -4,7 +4,8 @@ A .NET 10 API that serves aggregated packaging data from approved submissions to
 CDP in the protected zone, so it is reachable from other CDP services but not from the internet.
 
 It calls [epr-common-data-api](https://github.com/DEFRA/epr-common-data-api)'s `v1/pom/approved-submissions/{periodYear}`
-endpoint and groups its flat rows into this service's nested shape. The underlying stored procedure keeps only one
+endpoint, or `v1/pom/approved-submissions/{periodYear}/organisation/{organisationId}` for one submitter, and groups
+the flat rows into this service's nested shape. The underlying stored procedure keeps only one
 obligation row per producer for now (no tie-break between multiple real joiner/leaver events yet - see SUB-410's
 `sp_GetApprovedSubmissionsMycWithObligations_ProducerIdFix`), so a producer currently shows at most one event, not its
 full join/leave history; that will start returning more once the fix candidate is validated and cut over. The service
