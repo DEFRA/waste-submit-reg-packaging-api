@@ -1,0 +1,90 @@
+version: 2
+
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    open-pull-requests-limit: 10
+
+    # Only versions at least 7 days old. Security updates don't wait.
+    cooldown:
+      default-days: 7
+
+    # Group related packages into shared PRs. A package goes in the first group it matches,
+    # so test comes before microsoft.
+    groups:
+      test:
+        patterns:
+          - 'Microsoft.AspNetCore.Mvc.Testing'
+          - 'Microsoft.Extensions.Diagnostics.Testing'
+          - 'Microsoft.NET.Test.Sdk'
+          - 'NSubstitute'
+          - 'NetArchTest.*'
+          - 'Testcontainers*'
+          - 'Verify.*'
+          - 'xunit*'
+
+      aws:
+        patterns:
+          - 'AWSSDK.*'
+          - 'Amazon.*'
+
+      database:
+        patterns:
+          - 'AspNetCore.HealthChecks.*'
+          - 'EFCore.*'
+          - 'Npgsql*'
+
+      logging:
+        patterns:
+          - 'Elastic.*'
+          - 'Serilog*'
+
+      microsoft:
+        patterns:
+          - 'Microsoft.*'
+          - 'Swashbuckle.*'
+
+    # Schedule run every Monday, local time
+    schedule:
+      interval: weekly
+      time: '10:30'
+      timezone: 'Europe/London'
+
+    allow:
+      - dependency-type: direct
+
+  # Update the .NET base images. A new .NET major version is a deliberate upgrade, not a
+  # Dependabot PR.
+  - package-ecosystem: docker
+    directory: /
+
+    cooldown:
+      default-days: 7
+
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+    # Schedule run every Monday, local time
+    schedule:
+      interval: weekly
+      time: '10:30'
+      timezone: 'Europe/London'
+
+  # Update GitHub Actions, in one PR
+  - package-ecosystem: github-actions
+    directory: /
+
+    cooldown:
+      default-days: 7
+
+    groups:
+      actions:
+        patterns:
+          - '*'
+
+    # Schedule run every Monday, local time
+    schedule:
+      interval: weekly
+      time: '10:30'
+      timezone: 'Europe/London'
