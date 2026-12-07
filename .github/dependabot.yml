@@ -54,7 +54,8 @@ updates:
       - dependency-type: direct
 
   # Update the .NET base images. A new .NET major version is a deliberate upgrade, not a
-  # Dependabot PR.
+  # Dependabot PR. The images use the 10.0 tag, which only changes with the major version, so
+  # this rarely proposes anything: it's here for when the tags are pinned more closely.
   - package-ecosystem: docker
     directory: /
 
