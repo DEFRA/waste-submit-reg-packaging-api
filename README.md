@@ -247,11 +247,11 @@ Endpoints opt in with `.RequireAuthorization(PolicyNames.Read)`, as in Manage Ob
 client's scopes decide what it can call. Every endpoint except the health checks and the OpenAPI documents requires
 `read` or `write`, and `EndpointConventionsTest` fails the build if one is mapped without a policy.
 Client ids are matched case-insensitively and secrets are compared in constant time. Every client is validated at
-startup: it must be an `ApiKey` client with a secret and known scopes. `read` is the only scope for now; add others, such
-as `write`, when an endpoint needs them. The outcomes are:
+startup: it must be an `ApiKey` client with a secret and known scopes. The scopes are `read`, for queries, and
+`write`, for commands such as starting a packaging file upload. The outcomes are:
 
 - no credentials, or wrong credentials: `401`, with a `WWW-Authenticate: Basic` challenge
-- a known client without the scope: `403` (not reachable yet, as `read` is the only scope)
+- a known client without the scope: `403`, for example a `read`-only client starting a file upload
 
 There is deliberately no fallback policy.
 
@@ -286,7 +286,7 @@ The page has two OpenAPI documents (pick one at the top right):
 | Document | URL | What's in it |
 |---|---|---|
 | **v1** | http://localhost:8085/openapi/v1.json | The published endpoints: the contract. Frontends generate their clients from this one. |
-| **unpublished** | http://localhost:8085/openapi/unpublished.json | Endpoints that aren't published yet, including the sample registration, regulator and packaging submission endpoints. They may change, so don't generate from it. |
+| **unpublished** | http://localhost:8085/openapi/unpublished.json | Endpoints that aren't published yet, including the sample registration and regulator endpoints, and the packaging submission endpoints after the file upload. They may change, so don't generate from it. |
 
 ### Publishing an endpoint
 

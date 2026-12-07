@@ -29,7 +29,7 @@ public class PackagingSubmissionTest
     {
         var submission = Started(out var file);
 
-        submission.RecordFileRejected(file, "packaging.csv", "The selected file contains a virus", Later());
+        submission.RecordFileRejected(file, "packaging.csv", "FILE_VIRUS", "The selected file contains a virus", Later());
 
         Assert.Equal(PackagingFileStatus.Rejected, file.Status);
         Assert.Null(file.S3Key);

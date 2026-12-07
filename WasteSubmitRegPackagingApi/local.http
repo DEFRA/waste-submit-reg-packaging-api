@@ -91,20 +91,29 @@ X-User-Type: Regulator
 # Packaging: no registration needed first (producers report packaging data before registering)
 #######################################################################
 
-### 7. Start a packaging submission → 201, with registrationYear 2027 (packagingYear + 1)
+### 7. Start a packaging file upload → 200. The first one creates the packaging submission
 # @name packaging
-POST {{base}}/packaging/submissions
+POST {{base}}/packaging/submissions/file-uploads
 Authorization: {{auth}}
 Content-Type: application/json
 X-User-Id: {{producer}}
 X-User-Type: Producer
 X-Organisation-Id: {{org}}
 
-{ "organisationId": "{{org}}", "packagingYear": 2026 }
+{ "organisationId": "{{org}}", "submissionPeriod": "July to December 2025" }
 
-### 8. Read it back
+### 8. Read it back → nextStep AwaitFileCheck
 GET {{base}}/packaging/submissions/{{packaging.response.body.$.packagingSubmissionId}}
 Authorization: {{auth}}
+X-User-Id: {{producer}}
+X-User-Type: Producer
+X-Organisation-Id: {{org}}
+
+### 9. The CDP uploader's callback for a clean file → 204. No API key: the token in the path is the secret
+POST {{base}}{{packaging.response.body.$.callbackPath}}
+Content-Type: application/json
+
+{ "uploadStatus": "ready", "form": { "file": { "fileStatus": "complete", "filename": "packaging.csv", "s3Bucket": "waste-submit-packaging-files", "s3Key": "local/packaging.csv" } }, "numberOfRejectedFiles": 0 }
 
 #######################################################################
 # Errors: one of each kind

@@ -7,9 +7,11 @@ using WasteSubmitRegPackaging.SharedKernel.Results;
 namespace WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingFileScanResult;
 
 /// <param name="Stored">Where the uploader put the file, or null if it rejected it.</param>
+/// <param name="RejectionCode">The uploader's code for why it rejected the file, for example <c>FILE_VIRUS</c>.</param>
 /// <param name="RejectionReason">Why the uploader rejected the file, in its words.</param>
 internal sealed record RecordPackagingFileScanResultCommand(
-    Guid FileId, string CallbackToken, string? FileName, StoredFile? Stored, string? RejectionReason) : ICommand<Unit>;
+    Guid FileId, string CallbackToken, string? FileName, StoredFile? Stored, string? RejectionCode, string? RejectionReason)
+    : ICommand<Unit>;
 
 /// <summary>
 /// The CDP uploader's callback: the file has been scanned, and either stored in S3 or rejected.
@@ -42,7 +44,7 @@ internal sealed class RecordPackagingFileScanResultHandler(
         if (command.Stored is { } stored)
             submission.RecordFileStored(file, stored, now);
         else
-            submission.RecordFileRejected(file, command.FileName, command.RejectionReason, now);
+            submission.RecordFileRejected(file, command.FileName, command.RejectionCode, command.RejectionReason, now);
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
         return saved.IsSuccess ? Unit.Value : saved.Error;

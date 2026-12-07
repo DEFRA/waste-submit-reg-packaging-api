@@ -52,6 +52,7 @@ internal sealed class PackagingSubmissionConfiguration : IEntityTypeConfiguratio
             file.Property(f => f.FileName).HasMaxLength(260);
             file.Property(f => f.S3Bucket).HasColumnName("s3_bucket").HasMaxLength(100);
             file.Property(f => f.S3Key).HasColumnName("s3_key").HasMaxLength(1024);
+            file.Property(f => f.RejectionCode).HasMaxLength(100);
             file.Property(f => f.RejectionReason).HasMaxLength(1000);
         });
 

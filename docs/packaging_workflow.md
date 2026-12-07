@@ -3,9 +3,20 @@
 What is in place for submitting packaging data, and why it is shaped this way. Read this before changing the Packaging
 module (`WasteSubmitRegPackaging.Packaging`).
 
-**This is a sample, not a contract.** It is the whole workflow, built thin, so that each screen the team adds fills in
-a step that already has a place. It is expected to change. When a requirement doesn't fit, change the shape and this
-page in the same pull request. Don't work round it with a flag, an extra status or a side table.
+**This is a sample, not a contract, except for uploading a file.** It is the whole workflow, built thin, so that each
+screen the team adds fills in a step that already has a place. It is expected to change. When a requirement doesn't
+fit, change the shape and this page in the same pull request. Don't work round it with a flag, an extra status or a
+side table.
+
+**Published, and so in the v1 contract:** the three endpoints [uploading a file](#uploading-a-file) uses. Their JSON
+can gain fields, but nothing in it is renamed or removed. Everything else is still a sample, hidden in deployed
+environments.
+
+| Published endpoint | Called by |
+|---|---|
+| `POST /packaging/submissions/file-uploads` | The frontend, to start an upload |
+| `GET /packaging/submissions/{packagingSubmissionId}` | The frontend, for the status and the next step |
+| `POST /packaging/file-uploads/{fileId}/scan-result/{token}` | The CDP uploader, with the result |
 
 - [The journey](#the-journey)
 - [The three tables](#the-three-tables)
@@ -104,7 +115,7 @@ which scans them and puts clean ones in S3. It tells this API the result with it
 2. Frontend -> uploader   POST /initiate  { s3Bucket, redirect, callback: <this API's URL> + callbackPath }
                           <- uploadUrl
 3. Browser  -> uploader   the user posts the file to uploadUrl. The form's file input is named "file"
-4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key } } }
+4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } } }
 5. Frontend -> API        GET /packaging/submissions/{id}, until nextStep is no longer AwaitFileCheck
 ```
 
@@ -115,6 +126,14 @@ which scans them and puts clean ones in S3. It tells this API the result with it
   policy, and `EndpointConventionsTest` lists it by name. The callback path is a secret: the frontend passes it to the
   uploader and nowhere else.
 - **A repeated callback changes nothing.**
+- **A rejected file keeps the uploader's code** (`FILE_VIRUS`, `FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_INVALID_TYPE`,
+  `FILE_UPLOAD_FAILED`), returned as `latestFile.rejectionCode`. A frontend shows its own text for the code, in
+  English or Welsh. The uploader's own message is stored (`rejection_reason`) but never returned.
+- **A callback with no `file` in it is a rejected file, with no code.** That is an upload form whose file input
+  isn't named `file`. It is answered 204 like any other: the uploader sends a callback again until it gets a 2xx.
+- **A form sent with no file chosen never reaches this API.** The uploader marks the upload ready and sends no
+  callback, so the file row stays `Uploading`. The frontend finds out by asking the uploader's status, and sends the
+  user back to choose a file. The next upload starts a new file row.
 - **The callback only records what the uploader said.** A stored file becomes `Validating`. It is not validated in
   the callback: see [Validating a file](#validating-a-file).
 - The file name and its place in S3 arrive with the callback, not at step 1.

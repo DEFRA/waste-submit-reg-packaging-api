@@ -46,7 +46,13 @@ internal sealed class SubmissionFile
 
     public string? S3Key { get; private set; }
 
-    /// <summary>Why the uploader rejected the file, in its words.</summary>
+    /// <summary>
+    /// The uploader's stable code for why it rejected the file, for example <c>FILE_VIRUS</c>. A frontend shows its
+    /// own text for it. Null on a rejected file means the uploader's report had no file in it.
+    /// </summary>
+    public string? RejectionCode { get; private set; }
+
+    /// <summary>Why the uploader rejected the file, in its words. For the record, not for showing to a user.</summary>
     public string? RejectionReason { get; private set; }
 
     public int? ErrorCount { get; private set; }
@@ -80,9 +86,10 @@ internal sealed class SubmissionFile
         ValidatedAt = now;
     }
 
-    internal void Reject(string? fileName, string? reason, DateTimeOffset now)
+    internal void Reject(string? fileName, string? code, string? reason, DateTimeOffset now)
     {
         FileName = fileName;
+        RejectionCode = code;
         RejectionReason = reason;
         Status = PackagingFileStatus.Rejected;
         ScannedAt = now;

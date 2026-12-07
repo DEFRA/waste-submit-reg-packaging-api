@@ -155,9 +155,9 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
         return Result.Success();
     }
 
-    /// <summary>The uploader rejected the file, for example for a virus.</summary>
-    public void RecordFileRejected(SubmissionFile file, string? fileName, string? reason, DateTimeOffset now) =>
-        file.Reject(fileName, reason, now);
+    /// <summary>The uploader rejected the file, for example for a virus, or its report had no file in it.</summary>
+    public void RecordFileRejected(SubmissionFile file, string? fileName, string? code, string? reason, DateTimeOffset now) =>
+        file.Reject(fileName, code, reason, now);
 
     /// <summary>
     /// Resubmissions only. PLACEHOLDER for the fee step: records the reference of the payment for this cycle's fee,

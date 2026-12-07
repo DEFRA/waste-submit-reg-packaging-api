@@ -54,8 +54,10 @@ public class OpenApiTest
         using var client = factory.CreateClient();
 
         using var json = JsonDocument.Parse(await client.GetStringAsync(V1Document, cancellationToken));
+        // Secured: it asks for the API key. The CDP uploader's callback doesn't, so it has neither response.
         var operations = json.RootElement.GetProperty("paths").EnumerateObject()
             .SelectMany(path => path.Value.EnumerateObject())
+            .Where(operation => operation.Value.TryGetProperty("security", out _))
             .ToList();
 
         Assert.NotEmpty(operations);

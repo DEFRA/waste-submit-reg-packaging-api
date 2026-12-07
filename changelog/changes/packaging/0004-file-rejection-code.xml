@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): the CDP uploader's code for why it rejected a file, for example FILE_VIRUS.
+
+  A frontend shows its own text for the code, in English or Welsh. rejection_reason keeps the uploader's own words,
+  for the record. See docs/packaging_workflow.md.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0007-file-rejection-code" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE pkg_submission_file ADD COLUMN rejection_code varchar(100);
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

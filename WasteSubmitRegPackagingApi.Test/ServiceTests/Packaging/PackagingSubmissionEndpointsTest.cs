@@ -165,14 +165,52 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         var callback = await CallbackAsync(app, upload.CallbackPath, new
         {
             uploadStatus = "ready",
-            form = new { file = new { fileStatus = "rejected", filename = "packaging.csv", hasError = true, errorMessage = "The selected file contains a virus" } },
+            form = new
+            {
+                file = new
+                {
+                    fileStatus = "rejected",
+                    filename = "packaging.csv",
+                    hasError = true,
+                    errorCode = "FILE_VIRUS",
+                    errorMessage = "The selected file contains a virus"
+                }
+            },
             numberOfRejectedFiles = 1
         });
 
         Assert.Equal(HttpStatusCode.NoContent, callback.StatusCode);
         using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
         Assert.Equal("UploadFile", body.RootElement.GetProperty("nextStep").GetString());
-        Assert.Equal("Rejected", body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal("Rejected", file.GetProperty("status").GetString());
+        Assert.Equal("FILE_VIRUS", file.GetProperty("rejectionCode").GetString());
+        Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
+    }
+
+    [Fact]
+    public async Task A_callback_with_no_file_in_it_is_recorded_as_rejected_so_the_uploader_does_not_send_it_again()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+
+        var callback = await CallbackAsync(app, upload.CallbackPath, new
+        {
+            uploadStatus = "ready",
+            metadata = new { },
+            form = new { },
+            numberOfRejectedFiles = 0
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, callback.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal("UploadFile", body.RootElement.GetProperty("nextStep").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal("Rejected", file.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, file.GetProperty("rejectionCode").ValueKind);
     }
 
     [Fact]

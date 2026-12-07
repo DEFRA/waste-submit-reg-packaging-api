@@ -20,36 +20,50 @@ using WasteSubmitRegPackaging.SharedKernel.Users;
 namespace WasteSubmitRegPackaging.Packaging.Endpoints;
 
 /// <summary>
-/// <b>SAMPLE endpoints</b> for the packaging data workflow: the whole flow, thin (docs/packaging_workflow.md). They are
-/// marked "(sample)" and left out of the v1 OpenAPI document. The Manage Obligations endpoints under
-/// <c>/packaging/{packagingYear}</c> are real and aren't marked.
+/// The packaging data workflow: the whole flow, thin (docs/packaging_workflow.md).
+///
+/// <b>Published:</b> the three endpoints a file upload uses: start an upload, read the submission, and the CDP
+/// uploader's callback. The rest are <b>SAMPLES</b>, marked "(sample)" and left out of the v1 OpenAPI document. The
+/// Manage Obligations endpoints under <c>/packaging/{packagingYear}</c> are real and aren't marked.
 ///
 /// Every producer and regulator endpoint returns the same view, with the status and the next step.
 /// </summary>
 internal static class PackagingSubmissionEndpoints
 {
     private const string Area = "packaging submission";
+    private const string Tag = "Packaging submissions";
 
     public static void Map(IEndpointRouteBuilder app)
     {
-        var producer = app.MapGroup("/packaging/submissions").AsSample("Packaging submissions", Area);
+        // Published: what uploading a file needs.
+        var upload = app.MapGroup("/packaging/submissions").WithTags(Tag);
+
+        upload.MapGet("/{packagingSubmissionId:guid}", GetPackagingSubmission)
+            .WithName("GetPackagingSubmission")
+            .WithSummary("A packaging submission, with its status and next step")
+            .WithDescription(
+                "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or " +
+                "validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader " +
+                "rejected has the uploader's error code in rejectionCode.")
+            .RequireAuthorization(ModulePolicies.Read)
+            .RequireProducer();
+
+        upload.MapPost("/file-uploads", StartPackagingFileUpload)
+            .WithName("StartPackagingFileUpload")
+            .WithSummary("Start a file upload. The first one creates the packaging submission")
+            .WithDescription(
+                "Give the CDP uploader this API's URL followed by callbackPath as its callback. callbackPath holds a " +
+                "secret: don't log it or send it to the browser. The upload form's file input must be named \"file\".")
+            .ProducesBadRequestProblem()
+            .RequireAuthorization(ModulePolicies.Write)
+            .RequireProducer();
+
+        var producer = app.MapGroup("/packaging/submissions").AsSample(Tag, Area);
 
         producer.MapGet("/", FindPackagingSubmission)
             .WithName("FindPackagingSubmission")
             .WithSummary("A submitter's packaging submission for a submission period, or 404 if not started (sample)")
             .RequireAuthorization(ModulePolicies.Read)
-            .RequireProducer();
-
-        producer.MapGet("/{packagingSubmissionId:guid}", GetPackagingSubmission)
-            .WithName("GetPackagingSubmission")
-            .WithSummary("A packaging submission, with its status and next step (sample)")
-            .RequireAuthorization(ModulePolicies.Read)
-            .RequireProducer();
-
-        producer.MapPost("/file-uploads", StartPackagingFileUpload)
-            .WithName("StartPackagingFileUpload")
-            .WithSummary("Start a file upload. The first one creates the packaging submission (sample)")
-            .RequireAuthorization(ModulePolicies.Write)
             .RequireProducer();
 
         producer.MapPost("/{packagingSubmissionId:guid}/resubmission-fee-payment", RecordPackagingResubmissionFeePayment)
@@ -66,10 +80,13 @@ internal static class PackagingSubmissionEndpoints
 
         // The CDP uploader's callback. It is the one endpoint with no API key and no user: the uploader sends neither,
         // so the secret token in the URL is what protects it. EndpointConventionsTest lists it by name.
-        app.MapGroup("/packaging/file-uploads").AsSample("Packaging submissions", Area)
+        app.MapGroup("/packaging/file-uploads").WithTags(Tag)
             .MapPost("/{fileId:guid}/scan-result/{token}", RecordPackagingFileScanResult)
             .WithName("RecordPackagingFileScanResult")
-            .WithSummary("The CDP uploader's callback: a file was stored or rejected (sample)")
+            .WithSummary("The CDP uploader's callback: a file was stored or rejected")
+            .WithDescription(
+                "Called by the CDP uploader, not by a frontend. It takes no API key: the token in the path is the secret.")
+            .ProducesBadRequestProblem()
             .AllowAnonymous();
 
         app.MapGroup("/regulator/packaging/submissions").AsSample("Regulator", Area)
@@ -136,7 +153,10 @@ internal static class PackagingSubmissionEndpoints
         [FromServices] ICommandHandler<ValidatePackagingFileCommand, Unit> validate,
         CancellationToken cancellationToken)
     {
-        var file = request.Form!.File!;
+        // A callback whose form has no "file" is recorded as rejected, like any other file that wasn't stored. It
+        // means the upload form's file input isn't named "file". Answering it with an error would only make the
+        // uploader send it again. (A form sent with no file chosen never gets here: the uploader sends no callback.)
+        var file = request.Form!.File;
 
         // "complete" with a place in S3 is a stored file. Anything else was rejected and not stored.
         var stored = file is { FileStatus: "complete", Filename: not null, S3Bucket: not null, S3Key: not null }
@@ -144,7 +164,8 @@ internal static class PackagingSubmissionEndpoints
             : null;
 
         var result = await handler.HandleAsync(
-            new RecordPackagingFileScanResultCommand(fileId, token, file.Filename, stored, file.ErrorMessage),
+            new RecordPackagingFileScanResultCommand(
+                fileId, token, file?.Filename, stored, file?.ErrorCode, file?.ErrorMessage),
             cancellationToken);
 
         if (result.IsFailure)
