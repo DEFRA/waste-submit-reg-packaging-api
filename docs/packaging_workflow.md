@@ -3,9 +3,20 @@
 What is in place for submitting packaging data, and why it is shaped this way. Read this before changing the Packaging
 module (`WasteSubmitRegPackaging.Packaging`).
 
-**This is a sample, not a contract.** It is the whole workflow, built thin, so that each screen the team adds fills in
-a step that already has a place. It is expected to change. When a requirement doesn't fit, change the shape and this
-page in the same pull request. Don't work round it with a flag, an extra status or a side table.
+**This is a sample, not a contract, except for uploading a file.** It is the whole workflow, built thin, so that each
+screen the team adds fills in a step that already has a place. It is expected to change. When a requirement doesn't
+fit, change the shape and this page in the same pull request. Don't work round it with a flag, an extra status or a
+side table.
+
+**Published, and so in the v1 contract:** the three endpoints [uploading a file](#uploading-a-file) uses. Their JSON
+can gain fields, but nothing in it is renamed or removed. Everything else is still a sample, hidden in deployed
+environments.
+
+| Published endpoint | Called by |
+|---|---|
+| `POST /packaging/submissions/file-uploads` | The frontend, to start an upload |
+| `GET /packaging/submissions/{packagingSubmissionId}` | The frontend, for the status and the next step |
+| `POST /packaging/file-uploads/{fileId}/scan-result/{token}` | The CDP uploader, with the result |
 
 - [The journey](#the-journey)
 - [The three tables](#the-three-tables)
@@ -85,8 +96,9 @@ the next step is worked out from them.
 - A new upload is allowed at any point in an open cycle, whatever the next step is.
 - **An upload and a submit that overlap can't both be saved.** The second to save gets 409
   `packaging.concurrent_change` and the caller reloads. Without this, the file submitted might not be the latest
-  file. It works because the version check is on the submission's own row, and every upload changes that row
-  (`upload_count`). A new aggregate method that only adds or changes a file or cycle row is not checked this way:
+  file. It works because the version check is on the submission's own row, and every upload that adds a file
+  changes that row (`upload_count`). An upload that reuses a file still waiting for the uploader adds nothing, and
+  can't overlap a submit: a submit needs the latest file to be valid. A new aggregate method that only adds or changes a file or cycle row is not checked this way:
   if it must not overlap another step, it has to change the submission row too.
 - Warnings don't block. The view carries the latest file's `warningCount`, and the frontend shows the warnings before
   the submit page.
@@ -101,10 +113,12 @@ which scans them and puts clean ones in S3. It tells this API the result with it
 ```
 1. Frontend -> API        POST /packaging/submissions/file-uploads       (API key and producer headers)
                           <- packagingSubmissionId, fileId, callbackPath
-2. Frontend -> uploader   POST /initiate  { s3Bucket, redirect, callback: <this API's URL> + callbackPath }
+2. Frontend -> uploader   POST /initiate  { s3Bucket, redirect, callback: <this API's URL> + callbackPath,
+                                            metadata: { uploadReference } }
                           <- uploadUrl
 3. Browser  -> uploader   the user posts the file to uploadUrl. The form's file input is named "file"
-4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key } } }
+4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } },
+                                                 metadata: { uploadReference } }
 5. Frontend -> API        GET /packaging/submissions/{id}, until nextStep is no longer AwaitFileCheck
 ```
 
@@ -115,6 +129,29 @@ which scans them and puts clean ones in S3. It tells this API the result with it
   policy, and `EndpointConventionsTest` lists it by name. The callback path is a secret: the frontend passes it to the
   uploader and nowhere else.
 - **A repeated callback changes nothing.**
+- **A rejected file keeps the uploader's code** (`FILE_VIRUS`, `FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_INVALID_TYPE`,
+  `FILE_UPLOAD_FAILED`), returned as `latestFile.rejectionCode`. A frontend shows its own text for the code, in
+  English or Welsh. The uploader's own message is stored (`rejection_reason`) but never returned.
+- **A callback with no `file` in it is a rejected file, with no code.** That is an upload form whose file input
+  isn't named `file`. It is answered 204 like any other: the uploader sends a callback again until it gets a 2xx.
+- **A form sent with no file chosen never reaches this API.** The uploader marks the upload ready and sends no
+  callback, so the file row stays `Uploading`. The frontend finds out by asking the uploader's status, and sends the
+  user back to choose a file.
+- **Starting an upload again reuses the file row until a file arrives.** The frontend starts an upload each time it
+  shows the upload page, before a file is chosen. While the latest file is still `Uploading`, step 1 returns that
+  same `fileId` and `callbackPath` and adds no row; it records the user and time again. A new row is added once the
+  latest file has been stored or rejected.
+- **Two files can be posted for one file row, and the first to report is kept.** `Uploading` means both "the page
+  was shown" and "a file was posted and is being scanned", and this API can't tell them apart. So a second tab,
+  Back and a reload, or another user of the organisation can start an upload on a row whose file is already with
+  the uploader, and post a second file. Both reports come to the same callback path. The first is recorded; the
+  second finds the row no longer `Uploading` and changes nothing.
+- **`uploadReference` says which upload was kept.** The frontend makes a reference for each upload and gives it to
+  the uploader as `metadata.uploadReference`; the uploader sends it back with its report, and it is stored on the
+  file row and returned as `latestFile.uploadReference`. A waiting page compares it with its own: if they differ,
+  its file was not the one kept, and it tells the user to upload again. Null when no reference was given.
+  `PackagingSubmissionEndpointsTest` pins this down
+  (`Two_files_posted_for_one_file_row_keep_the_first_to_report_and_say_which_upload_it_was`).
 - **The callback only records what the uploader said.** A stored file becomes `Validating`. It is not validated in
   the callback: see [Validating a file](#validating-a-file).
 - The file name and its place in S3 arrive with the callback, not at step 1.

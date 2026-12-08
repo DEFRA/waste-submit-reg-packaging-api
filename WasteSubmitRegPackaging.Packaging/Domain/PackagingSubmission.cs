@@ -121,8 +121,14 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// <summary>
     /// Records that an upload has started. A producer can upload again at any point in an open cycle. After the
     /// regulator's decision, an upload opens the next cycle.
+    ///
+    /// An upload is started each time the upload page is shown, before any file is chosen. So when the latest file
+    /// is still waiting for the uploader's report, that file is offered again and no row is added: showing the page
+    /// again, or leaving it, doesn't leave a file behind each time.
     /// </summary>
-    /// <param name="callbackToken">The secret the uploader's callback must present for this file.</param>
+    /// <param name="callbackToken">
+    /// The secret the uploader's callback must present for a new file. A file offered again keeps the token it has.
+    /// </param>
     public Result<SubmissionFile> StartFileUpload(ProducerUser startedBy, string callbackToken, DateTimeOffset now)
     {
         // SAMPLE rule: EPR allows a new upload while the regulator is deciding. A team decision.
@@ -136,6 +142,12 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
             Status = PackagingSubmissionStatus.InProgress;
         }
 
+        if (LatestFile is { Status: PackagingFileStatus.Uploading } unused)
+        {
+            unused.OfferAgain(startedBy.UserId, now);
+            return unused;
+        }
+
         var file = new SubmissionFile(CurrentCycle.Id, callbackToken, startedBy.UserId, now);
         _files.Add(file);
         UploadCount++;
@@ -143,7 +155,9 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     }
 
     /// <summary>The uploader stored the file. It now waits for validation, which is a step of its own.</summary>
-    public void RecordFileStored(SubmissionFile file, StoredFile stored, DateTimeOffset now) => file.Store(stored, now);
+    /// <param name="uploadReference">The caller's reference for the upload that was stored, if it gave the uploader one.</param>
+    public void RecordFileStored(SubmissionFile file, StoredFile stored, DateTimeOffset now, string? uploadReference = null) =>
+        file.Store(stored, now, uploadReference);
 
     /// <summary>The stored file has been validated: it is now Valid or Invalid.</summary>
     public Result RecordFileValidated(SubmissionFile file, PackagingFileCheck check, DateTimeOffset now)
@@ -155,9 +169,10 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
         return Result.Success();
     }
 
-    /// <summary>The uploader rejected the file, for example for a virus.</summary>
-    public void RecordFileRejected(SubmissionFile file, string? fileName, string? reason, DateTimeOffset now) =>
-        file.Reject(fileName, reason, now);
+    /// <summary>The uploader rejected the file, for example for a virus, or its report had no file in it.</summary>
+    public void RecordFileRejected(
+        SubmissionFile file, string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference = null) =>
+        file.Reject(fileName, code, reason, now, uploadReference);
 
     /// <summary>
     /// Resubmissions only. PLACEHOLDER for the fee step: records the reference of the payment for this cycle's fee,

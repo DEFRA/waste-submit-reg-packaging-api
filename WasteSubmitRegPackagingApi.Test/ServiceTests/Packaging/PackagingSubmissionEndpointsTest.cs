@@ -91,10 +91,54 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         using var client = Client(app, producer);
 
         var first = await StartUploadAsync(client, producer);
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, first.CallbackPath, Stored())).StatusCode);
         var second = await StartUploadAsync(client, producer);
 
         Assert.Equal(first.SubmissionId, second.SubmissionId);
         Assert.NotEqual(first.FileId, second.FileId);
+    }
+
+    [Fact]
+    public async Task Starting_an_upload_again_before_a_file_arrives_gives_the_same_file_and_callback()
+    {
+        // The frontend starts an upload each time it shows the upload page, so a refresh must not add a file.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+
+        var first = await StartUploadAsync(client, producer);
+        var second = await StartUploadAsync(client, producer);
+
+        Assert.Equal(first, second);
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, second.CallbackPath, Stored())).StatusCode);
+    }
+
+    [Fact]
+    public async Task Two_files_posted_for_one_file_row_keep_the_first_to_report_and_say_which_upload_it_was()
+    {
+        // The upload page is shown again after a file was posted but before its report: in a second tab, after Back,
+        // or by another user of the organisation. Both uploads have the same file row and callback. The first report
+        // is kept, the second changes nothing, and uploadReference tells each caller whether the file kept is its own.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var first = await StartUploadAsync(client, producer);
+        var second = await StartUploadAsync(client, producer);
+        Assert.Equal(first.CallbackPath, second.CallbackPath);
+
+        var reportOfA = await CallbackAsync(app, first.CallbackPath, Stored("a.csv", "upload-a"));
+        var reportOfB = await CallbackAsync(app, second.CallbackPath, Stored("b.csv", "upload-b"));
+
+        Assert.Equal(HttpStatusCode.NoContent, reportOfA.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reportOfB.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{first.SubmissionId}", Ct));
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal(first.FileId, file.GetProperty("id").GetGuid());
+        Assert.Equal("a.csv", file.GetProperty("fileName").GetString());
+        Assert.Equal("upload-a", file.GetProperty("uploadReference").GetString());
+        Assert.Equal("SubmitToRegulator", body.RootElement.GetProperty("nextStep").GetString());
     }
 
     [Fact]
@@ -165,14 +209,53 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         var callback = await CallbackAsync(app, upload.CallbackPath, new
         {
             uploadStatus = "ready",
-            form = new { file = new { fileStatus = "rejected", filename = "packaging.csv", hasError = true, errorMessage = "The selected file contains a virus" } },
+            form = new
+            {
+                file = new
+                {
+                    fileStatus = "rejected",
+                    filename = "packaging.csv",
+                    hasError = true,
+                    errorCode = "FILE_VIRUS",
+                    errorMessage = "The selected file contains a virus"
+                }
+            },
             numberOfRejectedFiles = 1
         });
 
         Assert.Equal(HttpStatusCode.NoContent, callback.StatusCode);
         using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
         Assert.Equal("UploadFile", body.RootElement.GetProperty("nextStep").GetString());
-        Assert.Equal("Rejected", body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal("Rejected", file.GetProperty("status").GetString());
+        Assert.Equal("FILE_VIRUS", file.GetProperty("rejectionCode").GetString());
+        Assert.Equal(JsonValueKind.Null, file.GetProperty("uploadReference").ValueKind);
+        Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
+    }
+
+    [Fact]
+    public async Task A_callback_with_no_file_in_it_is_recorded_as_rejected_so_the_uploader_does_not_send_it_again()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+
+        var callback = await CallbackAsync(app, upload.CallbackPath, new
+        {
+            uploadStatus = "ready",
+            metadata = new { },
+            form = new { },
+            numberOfRejectedFiles = 0
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, callback.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal("UploadFile", body.RootElement.GetProperty("nextStep").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal("Rejected", file.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, file.GetProperty("rejectionCode").ValueKind);
     }
 
     [Fact]
@@ -266,10 +349,10 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     /// <summary>The uploader's payload for a clean file (cdp-documentation, how-to/file-upload.md).</summary>
-    private static object Stored(string fileName = "packaging.csv") => new
+    private static object Stored(string fileName = "packaging.csv", string? uploadReference = null) => new
     {
         uploadStatus = "ready",
-        metadata = new { reference = "anything" },
+        metadata = new { reference = "anything", uploadReference },
         form = new
         {
             file = new

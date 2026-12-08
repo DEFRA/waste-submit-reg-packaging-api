@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): the caller's reference for the upload whose result a file row holds.
+
+  A file row is offered again to every upload started before the uploader reports, so two uploads (two tabs, or two
+  users of one organisation) can share a row. Only the first to report is kept. The reference says which one that
+  was, so the other can be told its file was not uploaded. See docs/packaging_workflow.md.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0008-file-upload-reference" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE pkg_submission_file ADD COLUMN upload_reference varchar(100);
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

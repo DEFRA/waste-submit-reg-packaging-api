@@ -11,7 +11,8 @@ internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
 
 /// <summary>
 /// One upload (<c>pkg_submission_file</c>). The row is written when the upload starts, so the uploader's callback has
-/// something to report to; the file name and where it is in S3 arrive with that callback.
+/// something to report to; the file name and where it is in S3 arrive with that callback. Until that callback the
+/// row is offered again to the next upload that starts, so one is not added each time the upload page is shown.
 /// </summary>
 internal sealed class SubmissionFile
 {
@@ -46,25 +47,46 @@ internal sealed class SubmissionFile
 
     public string? S3Key { get; private set; }
 
-    /// <summary>Why the uploader rejected the file, in its words.</summary>
+    /// <summary>
+    /// The uploader's stable code for why it rejected the file, for example <c>FILE_VIRUS</c>. A frontend shows its
+    /// own text for it. Null on a rejected file means the uploader's report had no file in it.
+    /// </summary>
+    public string? RejectionCode { get; private set; }
+
+    /// <summary>Why the uploader rejected the file, in its words. For the record, not for showing to a user.</summary>
     public string? RejectionReason { get; private set; }
+
+    /// <summary>
+    /// The caller's reference for the upload whose result this is. A file row can be offered to several uploads, in
+    /// two tabs or to two users, and only the first to report is kept: this is how a caller tells whether that was
+    /// its own. Null when the caller gave the uploader no reference.
+    /// </summary>
+    public string? UploadReference { get; private set; }
 
     public int? ErrorCount { get; private set; }
 
     public int? WarningCount { get; private set; }
 
     /// <summary>The callback has no user, so the user is recorded when the upload starts.</summary>
-    public Guid StartedByUserId { get; private init; }
+    public Guid StartedByUserId { get; private set; }
 
-    public DateTimeOffset StartedAt { get; private init; }
+    public DateTimeOffset StartedAt { get; private set; }
 
     /// <summary>When the uploader reported back.</summary>
     public DateTimeOffset? ScannedAt { get; private set; }
 
     public DateTimeOffset? ValidatedAt { get; private set; }
 
-    internal void Store(StoredFile stored, DateTimeOffset now)
+    /// <summary>No file has arrived for this upload yet, and it is being started again, perhaps by another user.</summary>
+    internal void OfferAgain(Guid startedByUserId, DateTimeOffset now)
     {
+        StartedByUserId = startedByUserId;
+        StartedAt = now;
+    }
+
+    internal void Store(StoredFile stored, DateTimeOffset now, string? uploadReference)
+    {
+        UploadReference = uploadReference;
         FileName = stored.FileName;
         S3Bucket = stored.S3Bucket;
         S3Key = stored.S3Key;
@@ -80,9 +102,11 @@ internal sealed class SubmissionFile
         ValidatedAt = now;
     }
 
-    internal void Reject(string? fileName, string? reason, DateTimeOffset now)
+    internal void Reject(string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference)
     {
+        UploadReference = uploadReference;
         FileName = fileName;
+        RejectionCode = code;
         RejectionReason = reason;
         Status = PackagingFileStatus.Rejected;
         ScannedAt = now;

@@ -31,5 +31,7 @@
     <include file="changes/packaging/0001-packaging.xml" relativeToChangelogFile="true"/>
     <include file="changes/packaging/0002-packaging-workflow.xml" relativeToChangelogFile="true"/>
     <include file="changes/packaging/0003-submission-upload-count.xml" relativeToChangelogFile="true"/>
+    <include file="changes/packaging/0004-file-rejection-code.xml" relativeToChangelogFile="true"/>
+    <include file="changes/packaging/0005-file-upload-reference.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

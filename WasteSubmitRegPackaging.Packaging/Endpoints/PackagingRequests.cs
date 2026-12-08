@@ -27,17 +27,29 @@ internal sealed record StartPackagingFileUploadResponse(Guid PackagingSubmission
 
 /// <summary>
 /// The CDP uploader's callback payload (cdp-documentation, how-to/file-upload.md). Only the fields used are bound.
-/// The upload form's file input must be named <c>file</c>.
+/// The upload form's file input must be named <c>file</c>; a callback without it is recorded as a rejected file.
 /// </summary>
 public sealed class PackagingFileScanResultRequest
 {
     [Required]
     public PackagingFileScanResultFormRequest? Form { get; init; }
+
+    /// <summary>What the caller gave the uploader as <c>metadata</c> when it started the upload, sent back as it was.</summary>
+    public PackagingFileScanResultMetadataRequest? Metadata { get; init; }
+}
+
+public sealed class PackagingFileScanResultMetadataRequest
+{
+    /// <summary>
+    /// The caller's own reference for this one upload. Several uploads can be started for one file row, and only the
+    /// first to report is kept: this says which one that was.
+    /// </summary>
+    [StringLength(100)]
+    public string? UploadReference { get; init; }
 }
 
 public sealed class PackagingFileScanResultFormRequest
 {
-    [Required]
     public PackagingFileScanResultFileRequest? File { get; init; }
 }
 
@@ -55,6 +67,10 @@ public sealed class PackagingFileScanResultFileRequest
 
     [StringLength(1024)]
     public string? S3Key { get; init; }
+
+    /// <summary>The uploader's stable code for a rejected file, for example <c>FILE_VIRUS</c>.</summary>
+    [StringLength(100)]
+    public string? ErrorCode { get; init; }
 
     [StringLength(1000)]
     public string? ErrorMessage { get; init; }

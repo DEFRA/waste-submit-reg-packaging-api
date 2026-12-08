@@ -29,7 +29,7 @@ public class PackagingSubmissionTest
     {
         var submission = Started(out var file);
 
-        submission.RecordFileRejected(file, "packaging.csv", "The selected file contains a virus", Later());
+        submission.RecordFileRejected(file, "packaging.csv", "FILE_VIRUS", "The selected file contains a virus", Later());
 
         Assert.Equal(PackagingFileStatus.Rejected, file.Status);
         Assert.Null(file.S3Key);
@@ -107,6 +107,45 @@ public class PackagingSubmissionTest
         Assert.Equal(file.Id, submission.CurrentCycle.SubmittedFileId);
         Assert.Equal("A Producer", submission.CurrentCycle.SubmittedBy);
         Assert.Null(submission.NextStep());
+    }
+
+    [Fact]
+    public void Starting_an_upload_again_before_a_file_arrives_offers_the_same_file()
+    {
+        var submission = Started(out var first);
+        var again = Later();
+
+        var second = submission.StartFileUpload(TestUsers.Producer, "token-2", again).Value;
+
+        Assert.Same(first, second);
+        Assert.Equal("token-1", second.CallbackToken);
+        Assert.Equal(again, second.StartedAt);
+        Assert.Single(submission.Files);
+        Assert.Equal(1, submission.UploadCount);
+    }
+
+    [Fact]
+    public void A_rejected_file_records_which_upload_it_was()
+    {
+        var submission = Started(out var file);
+
+        submission.RecordFileRejected(file, "bad.csv", "FILE_VIRUS", "virus", Later(), "upload-a");
+
+        Assert.Equal("upload-a", file.UploadReference);
+    }
+
+    [Fact]
+    public void Starting_an_upload_after_a_file_was_rejected_adds_a_file()
+    {
+        var submission = Started(out var first);
+        submission.RecordFileRejected(first, "bad.csv", "FILE_VIRUS", "virus", Later());
+
+        var second = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
+
+        Assert.NotSame(first, second);
+        Assert.Equal("token-2", second.CallbackToken);
+        Assert.Equal(2, submission.Files.Count);
+        Assert.Equal(2, submission.UploadCount);
     }
 
     [Fact]
