@@ -9,8 +9,10 @@ namespace WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackaging
 /// <param name="Stored">Where the uploader put the file, or null if it rejected it.</param>
 /// <param name="RejectionCode">The uploader's code for why it rejected the file, for example <c>FILE_VIRUS</c>.</param>
 /// <param name="RejectionReason">Why the uploader rejected the file, in its words.</param>
+/// <param name="UploadReference">The caller's reference for the upload this report is for, if it gave the uploader one.</param>
 internal sealed record RecordPackagingFileScanResultCommand(
-    Guid FileId, string CallbackToken, string? FileName, StoredFile? Stored, string? RejectionCode, string? RejectionReason)
+    Guid FileId, string CallbackToken, string? FileName, StoredFile? Stored, string? RejectionCode, string? RejectionReason,
+    string? UploadReference = null)
     : ICommand<Unit>;
 
 /// <summary>
@@ -42,9 +44,10 @@ internal sealed class RecordPackagingFileScanResultHandler(
         var now = timeProvider.GetUtcNow();
 
         if (command.Stored is { } stored)
-            submission.RecordFileStored(file, stored, now);
+            submission.RecordFileStored(file, stored, now, command.UploadReference);
         else
-            submission.RecordFileRejected(file, command.FileName, command.RejectionCode, command.RejectionReason, now);
+            submission.RecordFileRejected(
+                file, command.FileName, command.RejectionCode, command.RejectionReason, now, command.UploadReference);
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
         return saved.IsSuccess ? Unit.Value : saved.Error;

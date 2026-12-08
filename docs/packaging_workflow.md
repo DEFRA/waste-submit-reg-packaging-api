@@ -113,10 +113,12 @@ which scans them and puts clean ones in S3. It tells this API the result with it
 ```
 1. Frontend -> API        POST /packaging/submissions/file-uploads       (API key and producer headers)
                           <- packagingSubmissionId, fileId, callbackPath
-2. Frontend -> uploader   POST /initiate  { s3Bucket, redirect, callback: <this API's URL> + callbackPath }
+2. Frontend -> uploader   POST /initiate  { s3Bucket, redirect, callback: <this API's URL> + callbackPath,
+                                            metadata: { uploadReference } }
                           <- uploadUrl
 3. Browser  -> uploader   the user posts the file to uploadUrl. The form's file input is named "file"
-4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } } }
+4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } },
+                                                 metadata: { uploadReference } }
 5. Frontend -> API        GET /packaging/submissions/{id}, until nextStep is no longer AwaitFileCheck
 ```
 
@@ -139,10 +141,17 @@ which scans them and puts clean ones in S3. It tells this API the result with it
   shows the upload page, before a file is chosen. While the latest file is still `Uploading`, step 1 returns that
   same `fileId` and `callbackPath` and adds no row; it records the user and time again. A new row is added once the
   latest file has been stored or rejected.
-- **Known gap: a report that arrives after the frontend gave up.** The frontend stops waiting after 4 minutes and
-  the user uploads again, on the same file row. If the first file's report then arrives, it is recorded, and the
-  second file's report changes nothing. The uploader tries a report for 3 minutes, so this should not happen. The
-  fix, if it does, is to close the old row when an upload starts again.
+- **Two files can be posted for one file row, and the first to report is kept.** `Uploading` means both "the page
+  was shown" and "a file was posted and is being scanned", and this API can't tell them apart. So a second tab,
+  Back and a reload, or another user of the organisation can start an upload on a row whose file is already with
+  the uploader, and post a second file. Both reports come to the same callback path. The first is recorded; the
+  second finds the row no longer `Uploading` and changes nothing.
+- **`uploadReference` says which upload was kept.** The frontend makes a reference for each upload and gives it to
+  the uploader as `metadata.uploadReference`; the uploader sends it back with its report, and it is stored on the
+  file row and returned as `latestFile.uploadReference`. A waiting page compares it with its own: if they differ,
+  its file was not the one kept, and it tells the user to upload again. Null when no reference was given.
+  `PackagingSubmissionEndpointsTest` pins this down
+  (`Two_files_posted_for_one_file_row_keep_the_first_to_report_and_say_which_upload_it_was`).
 - **The callback only records what the uploader said.** A stored file becomes `Validating`. It is not validated in
   the callback: see [Validating a file](#validating-a-file).
 - The file name and its place in S3 arrive with the callback, not at step 1.

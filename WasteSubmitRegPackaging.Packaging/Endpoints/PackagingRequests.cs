@@ -33,6 +33,19 @@ public sealed class PackagingFileScanResultRequest
 {
     [Required]
     public PackagingFileScanResultFormRequest? Form { get; init; }
+
+    /// <summary>What the caller gave the uploader as <c>metadata</c> when it started the upload, sent back as it was.</summary>
+    public PackagingFileScanResultMetadataRequest? Metadata { get; init; }
+}
+
+public sealed class PackagingFileScanResultMetadataRequest
+{
+    /// <summary>
+    /// The caller's own reference for this one upload. Several uploads can be started for one file row, and only the
+    /// first to report is kept: this says which one that was.
+    /// </summary>
+    [StringLength(100)]
+    public string? UploadReference { get; init; }
 }
 
 public sealed class PackagingFileScanResultFormRequest

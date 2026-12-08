@@ -155,7 +155,9 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     }
 
     /// <summary>The uploader stored the file. It now waits for validation, which is a step of its own.</summary>
-    public void RecordFileStored(SubmissionFile file, StoredFile stored, DateTimeOffset now) => file.Store(stored, now);
+    /// <param name="uploadReference">The caller's reference for the upload that was stored, if it gave the uploader one.</param>
+    public void RecordFileStored(SubmissionFile file, StoredFile stored, DateTimeOffset now, string? uploadReference = null) =>
+        file.Store(stored, now, uploadReference);
 
     /// <summary>The stored file has been validated: it is now Valid or Invalid.</summary>
     public Result RecordFileValidated(SubmissionFile file, PackagingFileCheck check, DateTimeOffset now)
@@ -168,8 +170,9 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     }
 
     /// <summary>The uploader rejected the file, for example for a virus, or its report had no file in it.</summary>
-    public void RecordFileRejected(SubmissionFile file, string? fileName, string? code, string? reason, DateTimeOffset now) =>
-        file.Reject(fileName, code, reason, now);
+    public void RecordFileRejected(
+        SubmissionFile file, string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference = null) =>
+        file.Reject(fileName, code, reason, now, uploadReference);
 
     /// <summary>
     /// Resubmissions only. PLACEHOLDER for the fee step: records the reference of the payment for this cycle's fee,

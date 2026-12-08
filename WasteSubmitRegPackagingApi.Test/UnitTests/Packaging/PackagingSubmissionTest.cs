@@ -125,6 +125,16 @@ public class PackagingSubmissionTest
     }
 
     [Fact]
+    public void A_rejected_file_records_which_upload_it_was()
+    {
+        var submission = Started(out var file);
+
+        submission.RecordFileRejected(file, "bad.csv", "FILE_VIRUS", "virus", Later(), "upload-a");
+
+        Assert.Equal("upload-a", file.UploadReference);
+    }
+
+    [Fact]
     public void Starting_an_upload_after_a_file_was_rejected_adds_a_file()
     {
         var submission = Started(out var first);

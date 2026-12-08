@@ -161,7 +161,7 @@
           "Packaging submissions"
         ],
         "summary": "A packaging submission, with its status and next step",
-        "description": "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader rejected has the uploader's error code in rejectionCode.",
+        "description": "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader rejected has the uploader's error code in rejectionCode. uploadReference is the reference the caller gave the uploader for the upload whose result was kept.",
         "operationId": "GetPackagingSubmission",
         "parameters": [
           {
@@ -817,6 +817,19 @@
           }
         }
       },
+      "PackagingFileScanResultMetadataRequest": {
+        "type": "object",
+        "properties": {
+          "uploadReference": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "PackagingFileScanResultRequest": {
         "required": [
           "form"
@@ -825,6 +838,16 @@
         "properties": {
           "form": {
             "$ref": "#/components/schemas/PackagingFileScanResultFormRequest"
+          },
+          "metadata": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PackagingFileScanResultMetadataRequest"
+              }
+            ]
           }
         }
       },
@@ -1204,7 +1227,8 @@
           "errorCount",
           "warningCount",
           "startedAt",
-          "rejectionCode"
+          "rejectionCode",
+          "uploadReference"
         ],
         "type": "object",
         "properties": {
@@ -1240,6 +1264,12 @@
             "format": "date-time"
           },
           "rejectionCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "uploadReference": {
             "type": [
               "null",
               "string"

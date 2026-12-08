@@ -56,6 +56,13 @@ internal sealed class SubmissionFile
     /// <summary>Why the uploader rejected the file, in its words. For the record, not for showing to a user.</summary>
     public string? RejectionReason { get; private set; }
 
+    /// <summary>
+    /// The caller's reference for the upload whose result this is. A file row can be offered to several uploads, in
+    /// two tabs or to two users, and only the first to report is kept: this is how a caller tells whether that was
+    /// its own. Null when the caller gave the uploader no reference.
+    /// </summary>
+    public string? UploadReference { get; private set; }
+
     public int? ErrorCount { get; private set; }
 
     public int? WarningCount { get; private set; }
@@ -77,8 +84,9 @@ internal sealed class SubmissionFile
         StartedAt = now;
     }
 
-    internal void Store(StoredFile stored, DateTimeOffset now)
+    internal void Store(StoredFile stored, DateTimeOffset now, string? uploadReference)
     {
+        UploadReference = uploadReference;
         FileName = stored.FileName;
         S3Bucket = stored.S3Bucket;
         S3Key = stored.S3Key;
@@ -94,8 +102,9 @@ internal sealed class SubmissionFile
         ValidatedAt = now;
     }
 
-    internal void Reject(string? fileName, string? code, string? reason, DateTimeOffset now)
+    internal void Reject(string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference)
     {
+        UploadReference = uploadReference;
         FileName = fileName;
         RejectionCode = code;
         RejectionReason = reason;

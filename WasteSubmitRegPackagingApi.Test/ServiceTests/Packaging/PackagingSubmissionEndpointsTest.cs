@@ -115,6 +115,33 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     [Fact]
+    public async Task Two_files_posted_for_one_file_row_keep_the_first_to_report_and_say_which_upload_it_was()
+    {
+        // The upload page is shown again after a file was posted but before its report: in a second tab, after Back,
+        // or by another user of the organisation. Both uploads have the same file row and callback. The first report
+        // is kept, the second changes nothing, and uploadReference tells each caller whether the file kept is its own.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var first = await StartUploadAsync(client, producer);
+        var second = await StartUploadAsync(client, producer);
+        Assert.Equal(first.CallbackPath, second.CallbackPath);
+
+        var reportOfA = await CallbackAsync(app, first.CallbackPath, Stored("a.csv", "upload-a"));
+        var reportOfB = await CallbackAsync(app, second.CallbackPath, Stored("b.csv", "upload-b"));
+
+        Assert.Equal(HttpStatusCode.NoContent, reportOfA.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, reportOfB.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{first.SubmissionId}", Ct));
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal(first.FileId, file.GetProperty("id").GetGuid());
+        Assert.Equal("a.csv", file.GetProperty("fileName").GetString());
+        Assert.Equal("upload-a", file.GetProperty("uploadReference").GetString());
+        Assert.Equal("SubmitToRegulator", body.RootElement.GetProperty("nextStep").GetString());
+    }
+
+    [Fact]
     public async Task A_resubmission_after_acceptance_needs_a_payment_reference_before_it_can_be_submitted()
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
@@ -202,6 +229,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
         Assert.Equal("Rejected", file.GetProperty("status").GetString());
         Assert.Equal("FILE_VIRUS", file.GetProperty("rejectionCode").GetString());
+        Assert.Equal(JsonValueKind.Null, file.GetProperty("uploadReference").ValueKind);
         Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
     }
 
@@ -321,10 +349,10 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     /// <summary>The uploader's payload for a clean file (cdp-documentation, how-to/file-upload.md).</summary>
-    private static object Stored(string fileName = "packaging.csv") => new
+    private static object Stored(string fileName = "packaging.csv", string? uploadReference = null) => new
     {
         uploadStatus = "ready",
-        metadata = new { reference = "anything" },
+        metadata = new { reference = "anything", uploadReference },
         form = new
         {
             file = new
