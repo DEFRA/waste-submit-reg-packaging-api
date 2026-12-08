@@ -96,8 +96,9 @@ the next step is worked out from them.
 - A new upload is allowed at any point in an open cycle, whatever the next step is.
 - **An upload and a submit that overlap can't both be saved.** The second to save gets 409
   `packaging.concurrent_change` and the caller reloads. Without this, the file submitted might not be the latest
-  file. It works because the version check is on the submission's own row, and every upload changes that row
-  (`upload_count`). A new aggregate method that only adds or changes a file or cycle row is not checked this way:
+  file. It works because the version check is on the submission's own row, and every upload that adds a file
+  changes that row (`upload_count`). An upload that reuses a file still waiting for the uploader adds nothing, and
+  can't overlap a submit: a submit needs the latest file to be valid. A new aggregate method that only adds or changes a file or cycle row is not checked this way:
   if it must not overlap another step, it has to change the submission row too.
 - Warnings don't block. The view carries the latest file's `warningCount`, and the frontend shows the warnings before
   the submit page.
@@ -133,7 +134,15 @@ which scans them and puts clean ones in S3. It tells this API the result with it
   isn't named `file`. It is answered 204 like any other: the uploader sends a callback again until it gets a 2xx.
 - **A form sent with no file chosen never reaches this API.** The uploader marks the upload ready and sends no
   callback, so the file row stays `Uploading`. The frontend finds out by asking the uploader's status, and sends the
-  user back to choose a file. The next upload starts a new file row.
+  user back to choose a file.
+- **Starting an upload again reuses the file row until a file arrives.** The frontend starts an upload each time it
+  shows the upload page, before a file is chosen. While the latest file is still `Uploading`, step 1 returns that
+  same `fileId` and `callbackPath` and adds no row; it records the user and time again. A new row is added once the
+  latest file has been stored or rejected.
+- **Known gap: a report that arrives after the frontend gave up.** The frontend stops waiting after 4 minutes and
+  the user uploads again, on the same file row. If the first file's report then arrives, it is recorded, and the
+  second file's report changes nothing. The uploader tries a report for 3 minutes, so this should not happen. The
+  fix, if it does, is to close the old row when an upload starts again.
 - **The callback only records what the uploader said.** A stored file becomes `Validating`. It is not validated in
   the callback: see [Validating a file](#validating-a-file).
 - The file name and its place in S3 arrive with the callback, not at step 1.

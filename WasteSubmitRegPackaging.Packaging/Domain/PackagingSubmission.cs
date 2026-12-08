@@ -121,8 +121,14 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// <summary>
     /// Records that an upload has started. A producer can upload again at any point in an open cycle. After the
     /// regulator's decision, an upload opens the next cycle.
+    ///
+    /// An upload is started each time the upload page is shown, before any file is chosen. So when the latest file
+    /// is still waiting for the uploader's report, that file is offered again and no row is added: showing the page
+    /// again, or leaving it, doesn't leave a file behind each time.
     /// </summary>
-    /// <param name="callbackToken">The secret the uploader's callback must present for this file.</param>
+    /// <param name="callbackToken">
+    /// The secret the uploader's callback must present for a new file. A file offered again keeps the token it has.
+    /// </param>
     public Result<SubmissionFile> StartFileUpload(ProducerUser startedBy, string callbackToken, DateTimeOffset now)
     {
         // SAMPLE rule: EPR allows a new upload while the regulator is deciding. A team decision.
@@ -134,6 +140,12 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
             var isResubmission = _cycles.Any(cycle => cycle.Decision == PackagingRegulatorDecision.Accepted);
             _cycles.Add(new SubmissionCycle(_cycles.Count + 1, isResubmission, now));
             Status = PackagingSubmissionStatus.InProgress;
+        }
+
+        if (LatestFile is { Status: PackagingFileStatus.Uploading } unused)
+        {
+            unused.OfferAgain(startedBy.UserId, now);
+            return unused;
         }
 
         var file = new SubmissionFile(CurrentCycle.Id, callbackToken, startedBy.UserId, now);

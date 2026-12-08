@@ -110,6 +110,35 @@ public class PackagingSubmissionTest
     }
 
     [Fact]
+    public void Starting_an_upload_again_before_a_file_arrives_offers_the_same_file()
+    {
+        var submission = Started(out var first);
+        var again = Later();
+
+        var second = submission.StartFileUpload(TestUsers.Producer, "token-2", again).Value;
+
+        Assert.Same(first, second);
+        Assert.Equal("token-1", second.CallbackToken);
+        Assert.Equal(again, second.StartedAt);
+        Assert.Single(submission.Files);
+        Assert.Equal(1, submission.UploadCount);
+    }
+
+    [Fact]
+    public void Starting_an_upload_after_a_file_was_rejected_adds_a_file()
+    {
+        var submission = Started(out var first);
+        submission.RecordFileRejected(first, "bad.csv", "FILE_VIRUS", "virus", Later());
+
+        var second = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
+
+        Assert.NotSame(first, second);
+        Assert.Equal("token-2", second.CallbackToken);
+        Assert.Equal(2, submission.Files.Count);
+        Assert.Equal(2, submission.UploadCount);
+    }
+
+    [Fact]
     public void Only_the_latest_file_can_be_submitted()
     {
         var submission = Started(out var first);

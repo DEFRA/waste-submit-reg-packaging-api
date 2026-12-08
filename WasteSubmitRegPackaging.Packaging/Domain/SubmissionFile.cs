@@ -11,7 +11,8 @@ internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
 
 /// <summary>
 /// One upload (<c>pkg_submission_file</c>). The row is written when the upload starts, so the uploader's callback has
-/// something to report to; the file name and where it is in S3 arrive with that callback.
+/// something to report to; the file name and where it is in S3 arrive with that callback. Until that callback the
+/// row is offered again to the next upload that starts, so one is not added each time the upload page is shown.
 /// </summary>
 internal sealed class SubmissionFile
 {
@@ -60,14 +61,21 @@ internal sealed class SubmissionFile
     public int? WarningCount { get; private set; }
 
     /// <summary>The callback has no user, so the user is recorded when the upload starts.</summary>
-    public Guid StartedByUserId { get; private init; }
+    public Guid StartedByUserId { get; private set; }
 
-    public DateTimeOffset StartedAt { get; private init; }
+    public DateTimeOffset StartedAt { get; private set; }
 
     /// <summary>When the uploader reported back.</summary>
     public DateTimeOffset? ScannedAt { get; private set; }
 
     public DateTimeOffset? ValidatedAt { get; private set; }
+
+    /// <summary>No file has arrived for this upload yet, and it is being started again, perhaps by another user.</summary>
+    internal void OfferAgain(Guid startedByUserId, DateTimeOffset now)
+    {
+        StartedByUserId = startedByUserId;
+        StartedAt = now;
+    }
 
     internal void Store(StoredFile stored, DateTimeOffset now)
     {

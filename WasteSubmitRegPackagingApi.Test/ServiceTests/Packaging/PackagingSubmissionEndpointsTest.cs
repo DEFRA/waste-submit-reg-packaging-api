@@ -91,10 +91,27 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         using var client = Client(app, producer);
 
         var first = await StartUploadAsync(client, producer);
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, first.CallbackPath, Stored())).StatusCode);
         var second = await StartUploadAsync(client, producer);
 
         Assert.Equal(first.SubmissionId, second.SubmissionId);
         Assert.NotEqual(first.FileId, second.FileId);
+    }
+
+    [Fact]
+    public async Task Starting_an_upload_again_before_a_file_arrives_gives_the_same_file_and_callback()
+    {
+        // The frontend starts an upload each time it shows the upload page, so a refresh must not add a file.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+
+        var first = await StartUploadAsync(client, producer);
+        var second = await StartUploadAsync(client, producer);
+
+        Assert.Equal(first, second);
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, second.CallbackPath, Stored())).StatusCode);
     }
 
     [Fact]
