@@ -6,8 +6,9 @@ using WasteSubmitRegPackagingApi.Obligations.Models;
 namespace WasteSubmitRegPackagingApi.Obligations.Services;
 
 /// <summary>
-/// Calls epr-common-data-api's <c>v1/pom/approved-submissions/{periodYear}</c> endpoint and groups its flat
-/// rows into the nested submitter/producer shape this API serves.
+/// Calls epr-common-data-api and groups its flat rows into the nested submitter/producer shape this API serves:
+/// <c>v1/pom/approved-submissions/{periodYear}</c> for every submitter, and
+/// <c>v1/pom/approved-submissions/{periodYear}/organisation/{organisationId}</c> for one.
 /// </summary>
 /// <remarks>
 /// The underlying stored procedure keeps only one obligation row per producer (no tie-break between multiple
@@ -28,18 +29,24 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient) : I
         Guid submitterOrganisationId,
         CancellationToken cancellationToken)
     {
-        var bySubmitter = await GetProducerMaterialTotalsBySubmitterAsync(packagingYear, cancellationToken);
+        var rows = await GetRowsAsync(
+            $"v1/pom/approved-submissions/{packagingYear}/organisation/{submitterOrganisationId}",
+            cancellationToken);
 
-        var submission = bySubmitter.Items.FirstOrDefault(approvedSubmission => approvedSubmission.SubmitterOrganisationId == submitterOrganisationId);
+        var producers = rows
+            .Where(row => row.SubmitterId == submitterOrganisationId)
+            .GroupBy(row => row.OrganisationId)
+            .Select(ToProducerPackaging)
+            .ToList();
 
-        return new ItemsResponse<ProducerPackaging> { Items = submission?.Producers ?? [] };
+        return new ItemsResponse<ProducerPackaging> { Items = producers };
     }
 
     public async Task<ItemsResponse<ApprovedSubmission>> GetProducerMaterialTotalsBySubmitterAsync(
         int packagingYear,
         CancellationToken cancellationToken)
     {
-        var rows = await GetRowsAsync(packagingYear, cancellationToken);
+        var rows = await GetRowsAsync($"v1/pom/approved-submissions/{packagingYear}", cancellationToken);
 
         var submissions = rows
             .GroupBy(row => (row.SubmitterId, row.SubmitterType))
@@ -57,9 +64,9 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient) : I
         return new ItemsResponse<ApprovedSubmission> { Items = submissions };
     }
 
-    private async Task<IReadOnlyList<ApprovedSubmissionWithObligationsRow>> GetRowsAsync(int packagingYear, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ApprovedSubmissionWithObligationsRow>> GetRowsAsync(string path, CancellationToken cancellationToken)
     {
-        using var response = await httpClient.GetAsync($"v1/pom/approved-submissions/{packagingYear}", cancellationToken);
+        using var response = await httpClient.GetAsync(path, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NoContent)
         {
