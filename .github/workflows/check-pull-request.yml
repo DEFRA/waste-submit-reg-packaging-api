@@ -19,11 +19,8 @@ jobs:
   pr-validator:
     name: Run Pull Request Checks
     runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-      id-token: write
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    # Only the workflow's read permissions: no step needs more, and Dependabot pull requests run updated packages'
+    # code in dotnet test. Give a step that needs a token or id-token (SonarCloud, below) its own job or step env.
     steps:
       - name: Check out code
         uses: actions/checkout@v5
