@@ -53,6 +53,18 @@ updates:
     allow:
       - dependency-type: direct
 
+    # These follow the .NET runtime: a new major version (11) is for .NET 11, a deliberate upgrade with the base images
+    # below. Microsoft.Extensions.ApiDescription.Server 11, for one, has no build tool for .NET 10.
+    ignore:
+      - dependency-name: 'Microsoft.AspNetCore.*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'Microsoft.Extensions.ApiDescription.Server'
+        update-types: ['version-update:semver-major']
+      # Verify 33 fails the build unless the project declares a paid sponsorship licence or an exemption
+      # (SponsorCheck SC021). Whether to pay is a decision for the team, not a dependency update (SUB-480).
+      - dependency-name: 'Verify.*'
+        versions: ['>=33']
+
   # Update the .NET base images. A new .NET major version is a deliberate upgrade, not a
   # Dependabot PR. The images use the 10.0 tag, which only changes with the major version, so
   # this rarely proposes anything: it's here for when the tags are pinned more closely.
