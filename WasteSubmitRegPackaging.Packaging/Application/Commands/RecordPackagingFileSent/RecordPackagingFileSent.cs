@@ -6,7 +6,9 @@ using WasteSubmitRegPackaging.SharedKernel.Users;
 
 namespace WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingFileSent;
 
-internal sealed record RecordPackagingFileSentCommand(ProducerUser Producer, PackagingSubmissionId PackagingSubmissionId)
+/// <param name="FileId">The file the caller was given when it started the upload it is talking about.</param>
+internal sealed record RecordPackagingFileSentCommand(
+    ProducerUser Producer, PackagingSubmissionId PackagingSubmissionId, Guid FileId)
     : ICommand<PackagingSubmissionView>;
 
 /// <summary>
@@ -15,7 +17,8 @@ internal sealed record RecordPackagingFileSentCommand(ProducerUser Producer, Pac
 /// to report its result before the upload is Failed.
 ///
 /// The page that waits for the result calls this each time it asks, in place of reading the submission: only the
-/// first call records that the file was sent, and a call after the time limit saves the upload as Failed.
+/// first call records that the file was sent, and a call after the time limit saves the upload as Failed. It names
+/// the file, so a call about any file but the newest upload records nothing.
 /// </summary>
 internal sealed class RecordPackagingFileSentHandler(
     IPackagingSubmissionRepository repository,
@@ -34,7 +37,10 @@ internal sealed class RecordPackagingFileSentHandler(
             return PackagingErrors.NotYourOrganisation;
 
         var now = timeProvider.GetUtcNow();
-        submission.RecordFileSent(now, TimeSpan.FromSeconds(options.Value.UploadTimeoutSeconds));
+        var sent = submission.RecordFileSent(
+            command.FileId, now, TimeSpan.FromSeconds(options.Value.UploadTimeoutSeconds));
+        if (sent.IsFailure)
+            return sent.Error;
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
         return saved.IsSuccess ? PackagingSubmissionView.From(submission, now) : saved.Error;

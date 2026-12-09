@@ -69,8 +69,12 @@ internal static class PackagingSubmissionEndpoints
             .WithSummary("The file has gone to the CDP uploader. Returns the submission, with its next step")
             .WithDescription(
                 "Call it when the uploader sends the browser back, and each time you ask for the result after that, " +
-                "in place of reading the submission. The first call starts the time limit for the uploader's report. " +
-                "If the limit passes, the file is Failed and nextStep is UploadFile.")
+                "in place of reading the submission. fileId is the one starting that upload gave. The first call " +
+                "starts the time limit for the uploader's report. If the limit passes, the file is Failed and " +
+                "nextStep is UploadFile. A call for any file but the newest upload changes nothing. 409 " +
+                "packaging.upload_not_allowed if the submission has since gone to the regulator.")
+            .ProducesBadRequestProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireAuthorization(ModulePolicies.Write)
             .RequireProducer();
 
@@ -175,12 +179,14 @@ internal static class PackagingSubmissionEndpoints
 
     private static async Task<Results<Ok<PackagingSubmissionView>, ProblemHttpResult>> RecordPackagingFileSent(
         Guid packagingSubmissionId,
+        RecordPackagingFileSentRequest request,
         [FromServices] ICurrentUser currentUser,
         [FromServices] ICommandHandler<RecordPackagingFileSentCommand, PackagingSubmissionView> handler,
         CancellationToken cancellationToken)
     {
         var result = await handler.HandleAsync(
-            new RecordPackagingFileSentCommand(currentUser.Producer!, new PackagingSubmissionId(packagingSubmissionId)),
+            new RecordPackagingFileSentCommand(
+                currentUser.Producer!, new PackagingSubmissionId(packagingSubmissionId), request.FileId!.Value),
             cancellationToken);
 
         return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();

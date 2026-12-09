@@ -25,6 +25,13 @@ public sealed class StartPackagingFileUploadRequest
 /// </param>
 internal sealed record StartPackagingFileUploadResponse(Guid PackagingSubmissionId, Guid FileId, string CallbackPath);
 
+public sealed class RecordPackagingFileSentRequest
+{
+    /// <summary>The <c>fileId</c> from starting the upload whose file was sent.</summary>
+    [Required]
+    public Guid? FileId { get; init; }
+}
+
 /// <summary>
 /// The CDP uploader's callback payload (cdp-documentation, how-to/file-upload.md). Only the fields used are bound.
 /// The upload form's file input must be named <c>file</c>; a callback without it is recorded as a rejected file.

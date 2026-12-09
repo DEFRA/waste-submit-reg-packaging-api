@@ -48,7 +48,8 @@ internal sealed class RecordPackagingFileScanResultHandler(
             return failed.IsSuccess ? Unit.Value : failed.Error;
         }
 
-        if (file.Status != PackagingFileStatus.Uploading)
+        // Nor does a report for a cycle that has since been submitted: its file is the one that was submitted.
+        if (file.Status != PackagingFileStatus.Uploading || submission.Status != PackagingSubmissionStatus.InProgress)
             return Unit.Value;
 
         if (command.Stored is { } stored)

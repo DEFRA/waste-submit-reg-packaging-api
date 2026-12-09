@@ -102,8 +102,10 @@ the next step is worked out from them.
 - **An upload and a submit that overlap can't both be saved.** The second to save gets 409
   `packaging.concurrent_change` and the caller reloads. Without this, the file submitted might not be the latest
   file. It works because the version check is on the submission's own row, and every upload that adds a file
-  changes that row (`upload_count`). An upload that reuses a file still waiting for the uploader adds nothing, and
-  can't overlap a submit: a submit needs the latest file to be valid. A new aggregate method that only adds or changes a file or cycle row is not checked this way:
+  changes that row (`upload_count`). So does a file being sent (step 4 of [Uploading a file](#uploading-a-file)),
+  which is when an upload becomes the latest file: it can't overlap a submit either. `upload_count` is only there
+  for this, and its value isn't used. An upload that reuses a file not yet sent adds nothing, and doesn't need to:
+  until it is sent it isn't the latest file. A new aggregate method that only adds or changes a file or cycle row is not checked this way:
   if it must not overlap another step, it has to change the submission row too.
 - Warnings don't block. The view carries the latest file's `warningCount`, and the frontend shows the warnings before
   the submit page.
@@ -122,8 +124,9 @@ which scans them and puts clean ones in S3. It tells this API the result with it
                                             metadata: { uploadReference } }
                           <- uploadUrl
 3. Browser  -> uploader   the user posts the file to uploadUrl. The form's file input is named "file"
-4. Frontend -> API        POST /packaging/submissions/{id}/file-sent, when the uploader sends the browser back
-                          <- the submission. The first call records that the file was sent
+4. Frontend -> API        POST /packaging/submissions/{id}/file-sent  { fileId }, when the uploader sends the
+                          browser back
+                          <- the submission. The first call records that that file was sent
 5. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } },
                                                  metadata: { uploadReference } }
 6. Frontend -> API        step 4 again, until nextStep is no longer AwaitFileCheck
@@ -147,6 +150,13 @@ A file row that is `Uploading` is at one of two stages, told apart by `sent_at`:
   runs on a timer. A read saves nothing, but works the same answer out from `times_out_at`, so `nextStep` and the
   file's status are right from the moment the limit passes.
 - **An upload that is never sent has no time limit.** It is the form nobody used, and the next upload takes its row.
+- **Step 4 names the file, and only the newest upload can be marked.** The waiting page calls it each time it asks,
+  and an old waiting page can be reopened at any time. A call for a file that already has a result, or for any file
+  but the newest upload, changes nothing and returns the submission. Without the file id, a page still asking about
+  a checked file would mark a newer, unused upload as sent, and hide the checked file behind it.
+- **Sending a file is refused once the cycle is submitted** (409 `packaging.upload_not_allowed`), and the uploader's
+  report for such a file is ignored. That is an upload page left open in one tab while the checked file is submitted
+  from another.
 - **What this API can't see:** a file still travelling from the browser to the uploader. Until step 4, a second tab
   can still be given a form. `uploadReference`, below, is what tells the two tabs apart.
 

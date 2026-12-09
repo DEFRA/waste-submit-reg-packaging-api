@@ -340,7 +340,7 @@
           "Packaging submissions"
         ],
         "summary": "The file has gone to the CDP uploader. Returns the submission, with its next step",
-        "description": "Call it when the uploader sends the browser back, and each time you ask for the result after that, in place of reading the submission. The first call starts the time limit for the uploader's report. If the limit passes, the file is Failed and nextStep is UploadFile.",
+        "description": "Call it when the uploader sends the browser back, and each time you ask for the result after that, in place of reading the submission. fileId is the one starting that upload gave. The first call starts the time limit for the uploader's report. If the limit passes, the file is Failed and nextStep is UploadFile. A call for any file but the newest upload changes nothing. 409 packaging.upload_not_allowed if the submission has since gone to the regulator.",
         "operationId": "RecordPackagingFileSent",
         "parameters": [
           {
@@ -388,6 +388,16 @@
             "example": "11111111-1111-1111-1111-111111111111"
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPackagingFileSentRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -395,6 +405,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PackagingSubmissionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1186,6 +1216,18 @@
           "Small"
         ],
         "type": "string"
+      },
+      "RecordPackagingFileSentRequest": {
+        "required": [
+          "fileId"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "StartPackagingFileUploadRequest": {
         "required": [

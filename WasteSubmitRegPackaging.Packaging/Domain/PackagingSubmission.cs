@@ -47,8 +47,9 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     public PackagingSubmissionStatus Status { get; private set; }
 
     /// <summary>
-    /// The number of uploads started. It is here so that every upload changes the submission's own row, which is the
-    /// row the version check is on: an upload and a submit that overlap can't both be saved.
+    /// Counts uploads started and files sent. Its value isn't used: it is here so that each of those changes the
+    /// submission's own row, which is the row the version check is on. So an upload, or a file being sent, and a
+    /// submit that overlap can't both be saved.
     /// </summary>
     public int UploadCount { get; private set; }
 
@@ -173,17 +174,29 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     }
 
     /// <summary>
-    /// The caller says the file has gone to the uploader: the browser has come back from it. The upload is in progress
-    /// from now, and has until <paramref name="timeout"/> from now for the uploader to report.
+    /// The caller says a file has gone to the uploader for one upload: the browser has come back from it. That upload
+    /// is in progress from now, and has until <paramref name="timeout"/> from now for the uploader to report.
     ///
-    /// It can be called any number of times: only the first, for an upload not yet sent, records anything.
+    /// It can be called any number of times, and for any file: it only records anything the first time, and only for
+    /// the newest upload. So a page still asking about an earlier file can't mark a newer upload as sent.
+    ///
+    /// From here the file is the latest file, so this is refused once the cycle has been submitted, and it changes the
+    /// submission's own row (see <see cref="UploadCount"/>) so that it can't overlap a submit.
     /// </summary>
-    public void RecordFileSent(DateTimeOffset now, TimeSpan timeout)
+    /// <param name="fileId">The file the caller was given when it started the upload.</param>
+    public Result RecordFileSent(Guid fileId, DateTimeOffset now, TimeSpan timeout)
     {
         FailUploadIfTimedOut(now);
 
-        if (NewestUpload() is { IsNotSent: true } upload)
-            upload.MarkSent(now, timeout);
+        if (NewestUpload() is not { IsNotSent: true } upload || upload.Id != fileId)
+            return Result.Success();
+
+        if (Status != PackagingSubmissionStatus.InProgress)
+            return PackagingErrors.UploadNotAllowed(Status);
+
+        upload.MarkSent(now, timeout);
+        UploadCount++;
+        return Result.Success();
     }
 
     /// <summary>

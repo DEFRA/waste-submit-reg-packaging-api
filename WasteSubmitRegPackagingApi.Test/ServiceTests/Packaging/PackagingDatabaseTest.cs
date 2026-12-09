@@ -58,7 +58,7 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var submission = Started(NewProducer());
-        submission.RecordFileSent(s_now.AddMinutes(1), TimeSpan.FromMinutes(4));
+        submission.RecordFileSent(submission.Files.Single().Id, s_now.AddMinutes(1), TimeSpan.FromMinutes(4));
         Assert.True(submission.FailUploadIfTimedOut(s_now.AddMinutes(5)));
 
         await using (var context = CreateContext())
@@ -142,6 +142,55 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
         Assert.Equal(
             submitSavesFirst ? PackagingSubmissionStatus.SubmittedToRegulator : PackagingSubmissionStatus.InProgress,
             loaded.Status);
+    }
+
+    /// <summary>
+    /// Two requests load the same submission, with a valid file ready to submit and a new upload started but not sent.
+    /// One submits the valid file; the other says the new upload's file was sent, which makes it the latest file.
+    /// Whichever saves second must be refused: otherwise the file submitted is not the latest file.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_being_sent_and_a_submit_that_overlap_cannot_both_be_saved(bool submitSavesFirst)
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        var producer = NewProducer();
+        var submission = Started(producer);
+        var checkedFile = submission.Files.Single();
+        submission.RecordFileStored(checkedFile, new StoredFile("first.csv", "bucket", "upload/first"), s_now.AddMinutes(1));
+        Assert.True(submission.RecordFileValidated(checkedFile, PackagingFileCheck.Passed, s_now.AddMinutes(1)).IsSuccess);
+        var newUpload = submission.StartFileUpload(producer, "token-2", s_now.AddMinutes(2)).Value;
+        await using (var context = CreateContext())
+        {
+            context.PackagingSubmissions.Add(submission);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        await using var submitContext = CreateContext();
+        await using var sentContext = CreateContext();
+        var submitRepository = new PackagingSubmissionRepository(submitContext);
+        var sentRepository = new PackagingSubmissionRepository(sentContext);
+        var toSubmit = (await submitRepository.GetAsync(submission.Id, Ct))!;
+        var toSend = (await sentRepository.GetAsync(submission.Id, Ct))!;
+
+        // Each request checks its rule against what it loaded, before the other has saved.
+        Assert.True(toSubmit.SubmitToRegulator(producer, checkedFile.Id, "A Producer", s_now.AddMinutes(3)).IsSuccess);
+        Assert.True(toSend.RecordFileSent(newUpload.Id, s_now.AddMinutes(3), TimeSpan.FromMinutes(4)).IsSuccess);
+
+        var (first, second) = submitSavesFirst ? (submitRepository, sentRepository) : (sentRepository, submitRepository);
+        var firstSaved = await first.SaveChangesAsync(Ct);
+        var secondSaved = await second.SaveChangesAsync(Ct);
+
+        Assert.True(firstSaved.IsSuccess, firstSaved.Error?.Code);
+        Assert.Equal("packaging.concurrent_change", secondSaved.Error?.Code);
+
+        await using var read = CreateContext();
+        var loaded = await read.PackagingSubmissions.AsNoTracking().SingleAsync(s => s.Id == submission.Id, Ct);
+        Assert.Equal(
+            submitSavesFirst ? PackagingSubmissionStatus.SubmittedToRegulator : PackagingSubmissionStatus.InProgress,
+            loaded.Status);
+        Assert.Equal(submitSavesFirst, loaded.Files.Single(f => f.Id == newUpload.Id).IsNotSent);
     }
 
     private static PackagingSubmission Started(ProducerUser producer)

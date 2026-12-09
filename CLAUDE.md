@@ -131,7 +131,7 @@ Not in this repo. Both suites cover published endpoints only, and publishing an 
   URL protects instead (`docs/packaging_workflow.md`); don't add another without asking.
 - The outbox works, but its publisher only logs. Routing by event type and a real sender aren't built.
 - The registration, regulator and packaging submission endpoints are SAMPLES (`.AsSample(...)`). They will change.
-  The exception is the three a file upload uses, which are published (`docs/packaging_workflow.md` lists them).
+  The exception is the four a file upload uses, which are published (`docs/packaging_workflow.md` lists them).
 
 ## Build and test
 ```bash

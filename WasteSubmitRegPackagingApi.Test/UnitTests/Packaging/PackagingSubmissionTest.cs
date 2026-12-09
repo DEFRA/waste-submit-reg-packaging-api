@@ -32,7 +32,7 @@ public class PackagingSubmissionTest
     {
         var submission = Started(out var file);
 
-        submission.RecordFileSent(Later(), s_timeout);
+        submission.RecordFileSent(file.Id, Later(), s_timeout);
         var another = submission.StartFileUpload(TestUsers.Producer, "token-2", Later());
 
         Assert.Equal(_now.AddMinutes(-1), file.SentAt);
@@ -41,26 +41,79 @@ public class PackagingSubmissionTest
         Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(_now));
         Assert.Equal("packaging.upload_in_progress", another.Error?.Code);
         Assert.Single(submission.Files);
+        // Sending the file changes the submission's own row, as starting the upload did.
+        Assert.Equal(2, submission.UploadCount);
     }
 
     [Fact]
     public void Saying_the_file_was_sent_again_keeps_the_first_time()
     {
         var submission = Started(out var file);
-        submission.RecordFileSent(Later(), s_timeout);
+        submission.RecordFileSent(file.Id, Later(), s_timeout);
         var sentAt = file.SentAt;
 
-        submission.RecordFileSent(Later(), s_timeout);
+        submission.RecordFileSent(file.Id, Later(), s_timeout);
 
         Assert.Equal(sentAt, file.SentAt);
         Assert.Equal(sentAt + s_timeout, file.TimesOutAt);
     }
 
     [Fact]
+    public void Saying_an_earlier_file_was_sent_does_not_mark_a_newer_upload_as_sent()
+    {
+        // A waiting page is still asking about file A, which is being validated, when the upload page is shown again.
+        var submission = Started(out var fileA);
+        submission.RecordFileSent(fileA.Id, Later(), s_timeout);
+        submission.RecordFileStored(fileA, s_stored, Later());
+        var newUpload = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
+        var uploadCount = submission.UploadCount;
+
+        var sent = submission.RecordFileSent(fileA.Id, Later(), s_timeout);
+
+        Assert.True(sent.IsSuccess);
+        Assert.True(newUpload.IsNotSent);
+        Assert.Equal(uploadCount, submission.UploadCount);
+        Assert.Same(fileA, submission.LatestFile);
+        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(_now));
+
+        // File A's result is still what the producer sees, and another upload can start.
+        Assert.True(submission.RecordFileValidated(fileA, PackagingFileCheck.Passed, Later()).IsSuccess);
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep(_now));
+        Assert.True(submission.StartFileUpload(TestUsers.Producer, "token-3", Later()).IsSuccess);
+    }
+
+    [Fact]
+    public void Saying_a_file_was_sent_for_an_unknown_file_changes_nothing()
+    {
+        var submission = Started(out var file);
+
+        var sent = submission.RecordFileSent(Guid.NewGuid(), Later(), s_timeout);
+
+        Assert.True(sent.IsSuccess);
+        Assert.True(file.IsNotSent);
+    }
+
+    [Fact]
+    public void A_file_cannot_be_sent_once_the_submission_has_gone_to_the_regulator()
+    {
+        // The upload page is open in a second tab when the checked file is submitted from the first.
+        var submission = Started(out var checkedFile);
+        Validated(submission, checkedFile, PackagingFileCheck.Passed);
+        var openInAnotherTab = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
+        Assert.True(submission.SubmitToRegulator(TestUsers.Producer, checkedFile.Id, "A Producer", Later()).IsSuccess);
+
+        var sent = submission.RecordFileSent(openInAnotherTab.Id, Later(), s_timeout);
+
+        Assert.Equal("packaging.upload_not_allowed", sent.Error?.Code);
+        Assert.True(openInAnotherTab.IsNotSent);
+        Assert.Equal(checkedFile.Id, submission.CurrentCycle.SubmittedFileId);
+    }
+
+    [Fact]
     public void An_upload_whose_result_does_not_come_in_time_has_failed_whether_or_not_that_is_saved()
     {
         var submission = Started(out var file);
-        submission.RecordFileSent(_now, s_timeout);
+        submission.RecordFileSent(file.Id, _now, s_timeout);
         var justBefore = _now + s_timeout - TimeSpan.FromSeconds(1);
         var atTheLimit = _now + s_timeout;
 
@@ -89,7 +142,7 @@ public class PackagingSubmissionTest
     public void Starting_an_upload_after_the_time_limit_fails_the_old_one_and_adds_a_file()
     {
         var submission = Started(out var first);
-        submission.RecordFileSent(_now, s_timeout);
+        submission.RecordFileSent(first.Id, _now, s_timeout);
         _now += s_timeout;
 
         var second = submission.StartFileUpload(TestUsers.Producer, "token-2", _now).Value;
