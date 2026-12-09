@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using WasteSubmitRegPackaging.Packaging.Application;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingFileScanResult;
+using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingFileSent;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingRegulatorDecision;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingResubmissionFeePayment;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.StartPackagingFileUpload;
@@ -22,8 +23,8 @@ namespace WasteSubmitRegPackaging.Packaging.Endpoints;
 /// <summary>
 /// The packaging data workflow: the whole flow, thin (docs/packaging_workflow.md).
 ///
-/// <b>Published:</b> the three endpoints a file upload uses: start an upload, read the submission, and the CDP
-/// uploader's callback. The rest are <b>SAMPLES</b>, marked "(sample)" and left out of the v1 OpenAPI document. The
+/// <b>Published:</b> the four endpoints a file upload uses: start an upload, say the file was sent, read the
+/// submission, and the CDP uploader's callback. The rest are <b>SAMPLES</b>, marked "(sample)" and left out of the v1 OpenAPI document. The
 /// Manage Obligations endpoints under <c>/packaging/{packagingYear}</c> are real and aren't marked.
 ///
 /// Every producer and regulator endpoint returns the same view, with the status and the next step.
@@ -44,7 +45,8 @@ internal static class PackagingSubmissionEndpoints
             .WithDescription(
                 "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or " +
                 "validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader " +
-                "rejected has the uploader's error code in rejectionCode. uploadReference is the reference the " +
+                "rejected has the uploader's error code in rejectionCode. A file whose result didn't come in time is " +
+                "Failed. latestFile is the newest upload a file was sent for. uploadReference is the reference the " +
                 "caller gave the uploader for the upload whose result was kept.")
             .RequireAuthorization(ModulePolicies.Read)
             .RequireProducer();
@@ -54,8 +56,21 @@ internal static class PackagingSubmissionEndpoints
             .WithSummary("Start a file upload. The first one creates the packaging submission")
             .WithDescription(
                 "Give the CDP uploader this API's URL followed by callbackPath as its callback. callbackPath holds a " +
-                "secret: don't log it or send it to the browser. The upload form's file input must be named \"file\".")
+                "secret: don't log it or send it to the browser. The upload form's file input must be named \"file\". " +
+                "While a file is being uploaded for the submission, no other upload can start: the answer is 409 with " +
+                "errorCode packaging.upload_in_progress and the submission's id in packagingSubmissionId.")
             .ProducesBadRequestProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(ModulePolicies.Write)
+            .RequireProducer();
+
+        upload.MapPost("/{packagingSubmissionId:guid}/file-sent", RecordPackagingFileSent)
+            .WithName("RecordPackagingFileSent")
+            .WithSummary("The file has gone to the CDP uploader. Returns the submission, with its next step")
+            .WithDescription(
+                "Call it when the uploader sends the browser back, and each time you ask for the result after that, " +
+                "in place of reading the submission. The first call starts the time limit for the uploader's report. " +
+                "If the limit passes, the file is Failed and nextStep is UploadFile.")
             .RequireAuthorization(ModulePolicies.Write)
             .RequireProducer();
 
@@ -138,12 +153,37 @@ internal static class PackagingSubmissionEndpoints
                 currentUser.Producer!, request.OrganisationId!.Value, request.ComplianceSchemeId, request.SubmissionPeriod!),
             cancellationToken);
 
-        return result.IsSuccess
-            ? TypedResults.Ok(new StartPackagingFileUploadResponse(
-                result.Value.PackagingSubmissionId,
-                result.Value.FileId,
-                $"/packaging/file-uploads/{result.Value.FileId}/scan-result/{result.Value.CallbackToken}"))
-            : result.Error.ToProblem();
+        if (result.IsFailure)
+            return result.Error.ToProblem();
+
+        if (result.Value.UploadInProgress)
+            return UploadInProgressProblem(result.Value.PackagingSubmissionId);
+
+        return TypedResults.Ok(new StartPackagingFileUploadResponse(
+            result.Value.PackagingSubmissionId,
+            result.Value.FileId,
+            $"/packaging/file-uploads/{result.Value.FileId}/scan-result/{result.Value.CallbackToken}"));
+    }
+
+    /// <summary>The usual problem for the error, and which submission the upload is for, so the caller can wait for it.</summary>
+    private static ProblemHttpResult UploadInProgressProblem(Guid packagingSubmissionId)
+    {
+        var problem = PackagingErrors.UploadInProgress.ToProblem();
+        problem.ProblemDetails.Extensions["packagingSubmissionId"] = packagingSubmissionId;
+        return problem;
+    }
+
+    private static async Task<Results<Ok<PackagingSubmissionView>, ProblemHttpResult>> RecordPackagingFileSent(
+        Guid packagingSubmissionId,
+        [FromServices] ICurrentUser currentUser,
+        [FromServices] ICommandHandler<RecordPackagingFileSentCommand, PackagingSubmissionView> handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(
+            new RecordPackagingFileSentCommand(currentUser.Producer!, new PackagingSubmissionId(packagingSubmissionId)),
+            cancellationToken);
+
+        return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> RecordPackagingFileScanResult(

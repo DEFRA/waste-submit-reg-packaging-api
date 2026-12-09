@@ -36,6 +36,9 @@ internal enum PackagingFileStatus
     /// <summary>The upload was started. The uploader hasn't reported back yet.</summary>
     Uploading,
 
+    /// <summary>The file was sent to the uploader, and the uploader didn't report back in time. Nothing was recorded.</summary>
+    Failed,
+
     /// <summary>The uploader rejected it, for example for a virus. Nothing was stored.</summary>
     Rejected,
 

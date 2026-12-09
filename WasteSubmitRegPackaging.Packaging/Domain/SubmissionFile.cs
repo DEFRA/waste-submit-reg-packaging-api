@@ -11,8 +11,17 @@ internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
 
 /// <summary>
 /// One upload (<c>pkg_submission_file</c>). The row is written when the upload starts, so the uploader's callback has
-/// something to report to; the file name and where it is in S3 arrive with that callback. Until that callback the
-/// row is offered again to the next upload that starts, so one is not added each time the upload page is shown.
+/// something to report to; the file name and where it is in S3 arrive with that callback.
+///
+/// An upload goes through three stages before its result:
+/// <list type="bullet">
+/// <item><b>Not sent.</b> The upload page has been shown and no file has gone to the uploader. The row is offered
+/// again to the next upload that starts, so one is not added each time the page is shown.</item>
+/// <item><b>In progress.</b> The file was sent (<see cref="SentAt"/>) and the uploader hasn't reported. No other
+/// upload can start.</item>
+/// <item><b>Timed out.</b> <see cref="TimesOutAt"/> passed with no report. The upload is <c>Failed</c>, and a report
+/// that comes later is ignored.</item>
+/// </list>
 /// </summary>
 internal sealed class SubmissionFile
 {
@@ -72,17 +81,46 @@ internal sealed class SubmissionFile
 
     public DateTimeOffset StartedAt { get; private set; }
 
+    /// <summary>
+    /// When the caller said the file had gone to the uploader: the browser came back from it. Null until then.
+    /// </summary>
+    public DateTimeOffset? SentAt { get; private set; }
+
+    /// <summary>When to stop waiting for the uploader's report. Set with <see cref="SentAt"/>.</summary>
+    public DateTimeOffset? TimesOutAt { get; private set; }
+
     /// <summary>When the uploader reported back.</summary>
     public DateTimeOffset? ScannedAt { get; private set; }
 
     public DateTimeOffset? ValidatedAt { get; private set; }
 
-    /// <summary>No file has arrived for this upload yet, and it is being started again, perhaps by another user.</summary>
+    /// <summary>The upload page was shown and no file has been sent for it.</summary>
+    public bool IsNotSent => Status == PackagingFileStatus.Uploading && SentAt is null;
+
+    /// <summary>The file was sent and the wait for the uploader's report is over. It may not be saved as Failed yet.</summary>
+    public bool HasTimedOut(DateTimeOffset now) => Status == PackagingFileStatus.Uploading && TimesOutAt <= now;
+
+    /// <summary>The file was sent and the uploader's report is still awaited.</summary>
+    public bool IsInProgress(DateTimeOffset now) =>
+        Status == PackagingFileStatus.Uploading && SentAt is not null && !HasTimedOut(now);
+
+    /// <summary>The status at a moment: an upload past its time limit is Failed, whether or not that has been saved.</summary>
+    public PackagingFileStatus StatusAt(DateTimeOffset now) => HasTimedOut(now) ? PackagingFileStatus.Failed : Status;
+
+    /// <summary>No file has been sent for this upload yet, and it is being started again, perhaps by another user.</summary>
     internal void OfferAgain(Guid startedByUserId, DateTimeOffset now)
     {
         StartedByUserId = startedByUserId;
         StartedAt = now;
     }
+
+    internal void MarkSent(DateTimeOffset now, TimeSpan timeout)
+    {
+        SentAt = now;
+        TimesOutAt = now + timeout;
+    }
+
+    internal void Fail() => Status = PackagingFileStatus.Failed;
 
     internal void Store(StoredFile stored, DateTimeOffset now, string? uploadReference)
     {

@@ -22,8 +22,10 @@ internal sealed record FindPackagingSubmissionQuery(
 /// <summary>
 /// Reads with no tracking, and skips the repository. It loads the aggregate, because the next step is a domain rule.
 /// A list query would project straight to rows in SQL instead.
+///
+/// A read saves nothing, so an upload past its time limit is shown as Failed here before any command has saved it so.
 /// </summary>
-internal sealed class GetPackagingSubmissionHandler(PackagingDbContext dbContext)
+internal sealed class GetPackagingSubmissionHandler(PackagingDbContext dbContext, TimeProvider timeProvider)
     : IQueryHandler<GetPackagingSubmissionQuery, PackagingSubmissionView>,
       IQueryHandler<FindPackagingSubmissionQuery, PackagingSubmissionView>
 {
@@ -40,7 +42,7 @@ internal sealed class GetPackagingSubmissionHandler(PackagingDbContext dbContext
         if (!query.Producer.ActsFor(submission.OrganisationId))
             return PackagingErrors.NotYourOrganisation;
 
-        return PackagingSubmissionView.From(submission);
+        return PackagingSubmissionView.From(submission, timeProvider.GetUtcNow());
     }
 
     public async Task<Result<PackagingSubmissionView>> HandleAsync(
@@ -57,6 +59,6 @@ internal sealed class GetPackagingSubmissionHandler(PackagingDbContext dbContext
                      && s.SubmissionPeriod == query.SubmissionPeriod,
                 cancellationToken);
 
-        return submission is null ? PackagingErrors.NotStarted : PackagingSubmissionView.From(submission);
+        return submission is null ? PackagingErrors.NotStarted : PackagingSubmissionView.From(submission, timeProvider.GetUtcNow());
     }
 }

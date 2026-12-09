@@ -19,7 +19,7 @@ internal sealed record PackagingSubmissionView(
     PackagingNextStep? NextStep,
     SubmissionCycleView Cycle)
 {
-    public static PackagingSubmissionView From(PackagingSubmission submission)
+    public static PackagingSubmissionView From(PackagingSubmission submission, DateTimeOffset now)
     {
         var cycle = submission.CurrentCycle;
         var file = submission.LatestFile;
@@ -32,14 +32,14 @@ internal sealed record PackagingSubmissionView(
             submission.PackagingYear,
             submission.RegistrationYear,
             submission.Status,
-            submission.NextStep(),
+            submission.NextStep(now),
             new SubmissionCycleView(
                 cycle.CycleNumber,
                 cycle.IsResubmission,
                 file is null
                     ? null
                     : new SubmissionFileView(
-                        file.Id, file.Status, file.FileName, file.ErrorCount, file.WarningCount, file.StartedAt, file.RejectionCode,
+                        file.Id, file.StatusAt(now), file.FileName, file.ErrorCount, file.WarningCount, file.StartedAt, file.RejectionCode,
                         file.UploadReference),
                 cycle.PaymentReference,
                 cycle.SubmittedFileId,

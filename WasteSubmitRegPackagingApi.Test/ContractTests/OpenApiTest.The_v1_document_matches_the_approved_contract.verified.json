@@ -161,7 +161,7 @@
           "Packaging submissions"
         ],
         "summary": "A packaging submission, with its status and next step",
-        "description": "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader rejected has the uploader's error code in rejectionCode. uploadReference is the reference the caller gave the uploader for the upload whose result was kept.",
+        "description": "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader rejected has the uploader's error code in rejectionCode. A file whose result didn't come in time is Failed. latestFile is the newest upload a file was sent for. uploadReference is the reference the caller gave the uploader for the upload whose result was kept.",
         "operationId": "GetPackagingSubmission",
         "parameters": [
           {
@@ -240,7 +240,7 @@
           "Packaging submissions"
         ],
         "summary": "Start a file upload. The first one creates the packaging submission",
-        "description": "Give the CDP uploader this API's URL followed by callbackPath as its callback. callbackPath holds a secret: don't log it or send it to the browser. The upload form's file input must be named \"file\".",
+        "description": "Give the CDP uploader this API's URL followed by callbackPath as its callback. callbackPath holds a secret: don't log it or send it to the browser. The upload form's file input must be named \"file\". While a file is being uploaded for the submission, no other upload can start: the answer is 409 with errorCode packaging.upload_in_progress and the submission's id in packagingSubmissionId.",
         "operationId": "StartPackagingFileUpload",
         "parameters": [
           {
@@ -306,6 +306,95 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/BadRequestProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong client credentials."
+          },
+          "403": {
+            "description": "The client doesn't have the scope this endpoint needs."
+          }
+        },
+        "security": [
+          {
+            "basic": []
+          }
+        ]
+      }
+    },
+    "/packaging/submissions/{packagingSubmissionId}/file-sent": {
+      "post": {
+        "tags": [
+          "Packaging submissions"
+        ],
+        "summary": "The file has gone to the CDP uploader. Returns the submission, with its next step",
+        "description": "Call it when the uploader sends the browser back, and each time you ask for the result after that, in place of reading the submission. The first call starts the time limit for the uploader's report. If the limit passes, the file is Failed and nextStep is UploadFile.",
+        "operationId": "RecordPackagingFileSent",
+        "parameters": [
+          {
+            "name": "packagingSubmissionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-User-Id",
+            "in": "header",
+            "description": "The producer user the caller is acting for.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "22222222-2222-2222-2222-222222222222"
+          },
+          {
+            "name": "X-User-Type",
+            "in": "header",
+            "description": "Always Producer here.",
+            "required": true,
+            "schema": {
+              "enum": [
+                "Producer"
+              ],
+              "type": "string"
+            },
+            "example": "Producer"
+          },
+          {
+            "name": "X-Organisation-Id",
+            "in": "header",
+            "description": "The organisation the user acts for.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "11111111-1111-1111-1111-111111111111"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackagingSubmissionView"
                 }
               }
             }
@@ -854,6 +943,7 @@
       "PackagingFileStatus": {
         "enum": [
           "Uploading",
+          "Failed",
           "Rejected",
           "Validating",
           "Invalid",

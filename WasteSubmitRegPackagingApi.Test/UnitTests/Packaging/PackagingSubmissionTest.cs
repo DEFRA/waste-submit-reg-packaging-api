@@ -8,11 +8,12 @@ public class PackagingSubmissionTest
     private static readonly StoredFile s_stored = new("packaging.csv", "bucket", "upload/file");
     private static readonly PackagingFileCheck s_withErrors = new(ErrorCount: 3, WarningCount: 0);
     private static readonly PackagingFileCheck s_withWarnings = new(ErrorCount: 0, WarningCount: 2);
+    private static readonly TimeSpan s_timeout = TimeSpan.FromMinutes(4);
 
     private DateTimeOffset _now = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void A_submission_starts_in_progress_with_cycle_1_waiting_for_the_file_check()
+    public void A_submission_starts_in_progress_with_cycle_1_and_no_file_sent_yet()
     {
         var submission = Started(out var file);
 
@@ -20,8 +21,99 @@ public class PackagingSubmissionTest
         Assert.Equal(1, submission.CurrentCycle.CycleNumber);
         Assert.False(submission.CurrentCycle.IsResubmission);
         Assert.Equal(PackagingFileStatus.Uploading, file.Status);
-        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep());
+        Assert.True(file.IsNotSent);
+        Assert.Null(submission.LatestFile);
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(_now));
         Assert.IsType<PackagingSubmissionStarted>(Assert.Single(submission.DomainEvents));
+    }
+
+    [Fact]
+    public void Once_the_file_is_sent_the_producer_waits_and_no_other_upload_can_start()
+    {
+        var submission = Started(out var file);
+
+        submission.RecordFileSent(Later(), s_timeout);
+        var another = submission.StartFileUpload(TestUsers.Producer, "token-2", Later());
+
+        Assert.Equal(_now.AddMinutes(-1), file.SentAt);
+        Assert.Equal(file.SentAt + s_timeout, file.TimesOutAt);
+        Assert.Same(file, submission.LatestFile);
+        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(_now));
+        Assert.Equal("packaging.upload_in_progress", another.Error?.Code);
+        Assert.Single(submission.Files);
+    }
+
+    [Fact]
+    public void Saying_the_file_was_sent_again_keeps_the_first_time()
+    {
+        var submission = Started(out var file);
+        submission.RecordFileSent(Later(), s_timeout);
+        var sentAt = file.SentAt;
+
+        submission.RecordFileSent(Later(), s_timeout);
+
+        Assert.Equal(sentAt, file.SentAt);
+        Assert.Equal(sentAt + s_timeout, file.TimesOutAt);
+    }
+
+    [Fact]
+    public void An_upload_whose_result_does_not_come_in_time_has_failed_whether_or_not_that_is_saved()
+    {
+        var submission = Started(out var file);
+        submission.RecordFileSent(_now, s_timeout);
+        var justBefore = _now + s_timeout - TimeSpan.FromSeconds(1);
+        var atTheLimit = _now + s_timeout;
+
+        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(justBefore));
+        Assert.False(submission.FailUploadIfTimedOut(justBefore));
+
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(atTheLimit));
+        Assert.Equal(PackagingFileStatus.Failed, file.StatusAt(atTheLimit));
+        Assert.Equal(PackagingFileStatus.Uploading, file.Status);
+
+        Assert.True(submission.FailUploadIfTimedOut(atTheLimit));
+        Assert.Equal(PackagingFileStatus.Failed, file.Status);
+        Assert.False(submission.FailUploadIfTimedOut(atTheLimit));
+    }
+
+    [Fact]
+    public void An_upload_that_was_never_sent_does_not_time_out()
+    {
+        var submission = Started(out var file);
+
+        Assert.False(submission.FailUploadIfTimedOut(_now.AddDays(1)));
+        Assert.Equal(PackagingFileStatus.Uploading, file.Status);
+    }
+
+    [Fact]
+    public void Starting_an_upload_after_the_time_limit_fails_the_old_one_and_adds_a_file()
+    {
+        var submission = Started(out var first);
+        submission.RecordFileSent(_now, s_timeout);
+        _now += s_timeout;
+
+        var second = submission.StartFileUpload(TestUsers.Producer, "token-2", _now).Value;
+
+        Assert.Equal(PackagingFileStatus.Failed, first.Status);
+        Assert.NotSame(first, second);
+        Assert.True(second.IsNotSent);
+        Assert.Equal(2, submission.Files.Count);
+        Assert.Same(first, submission.LatestFile);
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void Starting_an_upload_without_sending_a_file_leaves_a_valid_file_ready_to_submit()
+    {
+        var submission = Started(out var valid);
+        Validated(submission, valid, PackagingFileCheck.Passed);
+
+        var started = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
+
+        Assert.True(started.IsNotSent);
+        Assert.Same(valid, submission.LatestFile);
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep(_now));
+        Assert.True(submission.SubmitToRegulator(TestUsers.Producer, valid.Id, "A Producer", Later()).IsSuccess);
     }
 
     [Fact]
@@ -33,7 +125,7 @@ public class PackagingSubmissionTest
 
         Assert.Equal(PackagingFileStatus.Rejected, file.Status);
         Assert.Null(file.S3Key);
-        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep());
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(_now));
     }
 
     [Fact]
@@ -46,7 +138,7 @@ public class PackagingSubmissionTest
         Assert.Equal(PackagingFileStatus.Validating, file.Status);
         Assert.Equal(("packaging.csv", "bucket", "upload/file"), (file.FileName, file.S3Bucket, file.S3Key));
         Assert.Null(file.ErrorCount);
-        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep());
+        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(_now));
         Assert.Equal(
             "packaging.step_not_available",
             submission.SubmitToRegulator(TestUsers.Producer, file.Id, "A Producer", Later()).Error?.Code);
@@ -78,7 +170,7 @@ public class PackagingSubmissionTest
 
         Assert.Equal(PackagingFileStatus.Invalid, file.Status);
         Assert.Equal(3, file.ErrorCount);
-        Assert.Equal(PackagingNextStep.FixErrors, submission.NextStep());
+        Assert.Equal(PackagingNextStep.FixErrors, submission.NextStep(_now));
         Assert.Equal("packaging.step_not_available", submitted.Error?.Code);
     }
 
@@ -91,7 +183,7 @@ public class PackagingSubmissionTest
 
         Assert.Equal(PackagingFileStatus.Valid, file.Status);
         Assert.Equal(2, file.WarningCount);
-        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep());
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep(_now));
     }
 
     [Fact]
@@ -106,11 +198,11 @@ public class PackagingSubmissionTest
         Assert.Equal(PackagingSubmissionStatus.SubmittedToRegulator, submission.Status);
         Assert.Equal(file.Id, submission.CurrentCycle.SubmittedFileId);
         Assert.Equal("A Producer", submission.CurrentCycle.SubmittedBy);
-        Assert.Null(submission.NextStep());
+        Assert.Null(submission.NextStep(_now));
     }
 
     [Fact]
-    public void Starting_an_upload_again_before_a_file_arrives_offers_the_same_file()
+    public void Starting_an_upload_again_before_a_file_is_sent_offers_the_same_file()
     {
         var submission = Started(out var first);
         var again = Later();
@@ -184,7 +276,7 @@ public class PackagingSubmissionTest
         Assert.True(decided.IsSuccess, decided.Error?.Code);
         Assert.Equal(expected, submission.Status.ToString());
         Assert.Equal(decision, submission.CurrentCycle.Decision);
-        Assert.Null(submission.NextStep());
+        Assert.Null(submission.NextStep(_now));
     }
 
     [Fact]
@@ -208,7 +300,7 @@ public class PackagingSubmissionTest
         Assert.Equal(PackagingSubmissionStatus.InProgress, submission.Status);
         Assert.Equal(2, submission.CurrentCycle.CycleNumber);
         Assert.False(submission.CurrentCycle.IsResubmission);
-        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep());
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep(_now));
     }
 
     [Fact]
@@ -219,7 +311,7 @@ public class PackagingSubmissionTest
         Validated(submission, file, PackagingFileCheck.Passed);
 
         Assert.True(submission.CurrentCycle.IsResubmission);
-        Assert.Equal(PackagingNextStep.PayResubmissionFee, submission.NextStep());
+        Assert.Equal(PackagingNextStep.PayResubmissionFee, submission.NextStep(_now));
         Assert.Equal(
             "packaging.step_not_available",
             submission.SubmitToRegulator(TestUsers.Producer, file.Id, "A Producer", Later()).Error?.Code);
@@ -228,7 +320,7 @@ public class PackagingSubmissionTest
 
         Assert.True(paid.IsSuccess, paid.Error?.Code);
         Assert.Equal("PAY-123", submission.CurrentCycle.PaymentReference);
-        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep());
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep(_now));
 
         // The first cycle is untouched: a resubmission never overwrites what went before.
         Assert.Equal(PackagingRegulatorDecision.Accepted, submission.Cycles.Single(c => c.CycleNumber == 1).Decision);

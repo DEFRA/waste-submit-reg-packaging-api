@@ -31,6 +31,9 @@ internal static class PackagingErrors
     public static Error UploadNotAllowed(PackagingSubmissionStatus status) =>
         Error.Conflict("packaging.upload_not_allowed", $"A file cannot be uploaded while the submission is {status}.");
 
+    public static readonly Error UploadInProgress =
+        Error.Conflict("packaging.upload_in_progress", "A file is already being uploaded for this submission. Wait for its result.");
+
     public static Error StepNotAvailable(PackagingNextStep step, PackagingNextStep? nextStep) =>
         Error.Conflict(
             "packaging.step_not_available",

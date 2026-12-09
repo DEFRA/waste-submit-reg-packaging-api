@@ -31,11 +31,12 @@ internal sealed class RecordPackagingResubmissionFeePaymentHandler(
         if (!command.Producer.ActsFor(submission.OrganisationId))
             return PackagingErrors.NotYourOrganisation;
 
-        var recorded = submission.RecordResubmissionFeePayment(command.PaymentReference, timeProvider.GetUtcNow());
+        var now = timeProvider.GetUtcNow();
+        var recorded = submission.RecordResubmissionFeePayment(command.PaymentReference, now);
         if (recorded.IsFailure)
             return recorded.Error;
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
-        return saved.IsSuccess ? PackagingSubmissionView.From(submission) : saved.Error;
+        return saved.IsSuccess ? PackagingSubmissionView.From(submission, now) : saved.Error;
     }
 }

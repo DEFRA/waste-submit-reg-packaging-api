@@ -25,12 +25,12 @@ internal sealed class SubmitPackagingSubmissionHandler(IPackagingSubmissionRepos
         if (!command.Producer.ActsFor(submission.OrganisationId))
             return PackagingErrors.NotYourOrganisation;
 
-        var submitted = submission.SubmitToRegulator(
-            command.Producer, command.FileId, command.SubmittedBy, timeProvider.GetUtcNow());
+        var now = timeProvider.GetUtcNow();
+        var submitted = submission.SubmitToRegulator(command.Producer, command.FileId, command.SubmittedBy, now);
         if (submitted.IsFailure)
             return submitted.Error;
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
-        return saved.IsSuccess ? PackagingSubmissionView.From(submission) : saved.Error;
+        return saved.IsSuccess ? PackagingSubmissionView.From(submission, now) : saved.Error;
     }
 }

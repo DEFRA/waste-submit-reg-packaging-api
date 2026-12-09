@@ -44,13 +44,37 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
         Assert.Equal("PAY-123", loaded.CurrentCycle.PaymentReference);
         Assert.Equal(s_now.AddMinutes(12), loaded.LatestFile!.ValidatedAt);
         Assert.Equal(("second.csv", "upload/second", 4), (loaded.LatestFile!.FileName, loaded.LatestFile.S3Key, loaded.LatestFile.WarningCount));
-        Assert.Equal(PackagingNextStep.SubmitToRegulator, loaded.NextStep());
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, loaded.NextStep(s_now.AddMinutes(12)));
 
         // Started, submitted, decided: each domain event is in the outbox, saved with the submission.
         var outbox = await read.Database
             .SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pkg_outbox_message WHERE payload ->> 'packagingSubmissionId' = {submission.Id.Value.ToString()}")
             .SingleAsync(Ct);
         Assert.Equal(3, outbox);
+    }
+
+    [Fact]
+    public async Task An_upload_that_was_sent_and_timed_out_round_trips_as_failed()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        var submission = Started(NewProducer());
+        submission.RecordFileSent(s_now.AddMinutes(1), TimeSpan.FromMinutes(4));
+        Assert.True(submission.FailUploadIfTimedOut(s_now.AddMinutes(5)));
+
+        await using (var context = CreateContext())
+        {
+            context.PackagingSubmissions.Add(submission);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        await using var read = CreateContext();
+        var loaded = await read.PackagingSubmissions.AsNoTracking().SingleAsync(s => s.Id == submission.Id, Ct);
+
+        var file = loaded.LatestFile!;
+        Assert.Equal(PackagingFileStatus.Failed, file.Status);
+        Assert.Equal(s_now.AddMinutes(1), file.SentAt);
+        Assert.Equal(s_now.AddMinutes(5), file.TimesOutAt);
+        Assert.Equal(PackagingNextStep.UploadFile, loaded.NextStep(s_now.AddMinutes(5)));
     }
 
     [Fact]
@@ -84,7 +108,7 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var producer = NewProducer();
         var submission = Started(producer);
-        var file = submission.LatestFile!;
+        var file = submission.Files.Single();
         submission.RecordFileStored(file, new StoredFile("first.csv", "bucket", "upload/first"), s_now.AddMinutes(1));
         Assert.True(submission.RecordFileValidated(file, PackagingFileCheck.Passed, s_now.AddMinutes(1)).IsSuccess);
         await using (var context = CreateContext())
@@ -131,7 +155,7 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     private static PackagingSubmission Accepted(ProducerUser producer)
     {
         var submission = Started(producer);
-        var file = submission.LatestFile!;
+        var file = submission.Files.Single();
         submission.RecordFileStored(file, new StoredFile("first.csv", "bucket", "upload/first"), s_now.AddMinutes(1));
         Assert.True(submission.RecordFileValidated(file, PackagingFileCheck.Passed, s_now.AddMinutes(1)).IsSuccess);
         Assert.True(submission.SubmitToRegulator(producer, file.Id, "A Producer", s_now.AddMinutes(2)).IsSuccess);

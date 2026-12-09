@@ -33,5 +33,6 @@
     <include file="changes/packaging/0003-submission-upload-count.xml" relativeToChangelogFile="true"/>
     <include file="changes/packaging/0004-file-rejection-code.xml" relativeToChangelogFile="true"/>
     <include file="changes/packaging/0005-file-upload-reference.xml" relativeToChangelogFile="true"/>
+    <include file="changes/packaging/0006-file-upload-timeout.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>
