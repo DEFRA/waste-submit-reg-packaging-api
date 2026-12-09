@@ -8,13 +8,14 @@ screen the team adds fills in a step that already has a place. It is expected to
 fit, change the shape and this page in the same pull request. Don't work round it with a flag, an extra status or a
 side table.
 
-**Published, and so in the v1 contract:** the three endpoints [uploading a file](#uploading-a-file) uses. Their JSON
+**Published, and so in the v1 contract:** the four endpoints [uploading a file](#uploading-a-file) uses. Their JSON
 can gain fields, but nothing in it is renamed or removed. Everything else is still a sample, hidden in deployed
 environments.
 
 | Published endpoint | Called by |
 |---|---|
 | `POST /packaging/submissions/file-uploads` | The frontend, to start an upload |
+| `POST /packaging/submissions/{packagingSubmissionId}/file-sent` | The frontend, when the uploader has the file, and each time it asks for the result |
 | `GET /packaging/submissions/{packagingSubmissionId}` | The frontend, for the status and the next step |
 | `POST /packaging/file-uploads/{fileId}/scan-result/{token}` | The CDP uploader, with the result |
 
@@ -36,7 +37,8 @@ environments.
 | Clicks a submission period tile | Nothing. The tile reads `GET /packaging/submissions?...`; a 404 `packaging.not_started` means not started |
 | Reads "before you start" and continues | Nothing. It is navigation |
 | Starts a file upload | **The submission is created here**, with cycle 1 and a file row |
-| Waits while the file is scanned and validated | The uploader's callback records where the file is. Validation then records its result |
+| Sends the file to the uploader | When it was sent, and when to stop waiting for its result. No other upload can start until then |
+| Waits while the file is scanned and validated | The uploader's callback records where the file is. Validation then records its result. No callback in time: the file is `Failed` |
 | Fixes errors, reads warnings | A new upload is a new file row. Nothing else changes |
 | Pays the fee (resubmissions only) | The payment reference, on the cycle |
 | Declares and submits | The file submitted, by whom, on the cycle. Status `SubmittedToRegulator` |
@@ -79,13 +81,13 @@ the next step is worked out from them.
 
 ## The next step
 
-`PackagingSubmission.NextStep()` says what the producer has to do next. Every read and every command returns it as
+`PackagingSubmission.NextStep(now)` says what the producer has to do next. Every read and every command returns it as
 `nextStep`, and **the frontend routes on it**. The frontend never works the step out from other fields.
 
 | `nextStep` | When | Which cycles |
 |---|---|---|
-| `UploadFile` | The last file was rejected by the uploader | Every cycle |
-| `AwaitFileCheck` | A file is uploading, or stored and being validated | Every cycle |
+| `UploadFile` | No file has been sent yet, or the last one was rejected by the uploader or failed (no result in time) | Every cycle |
+| `AwaitFileCheck` | A file was sent and its result is awaited, or it is stored and being validated | Every cycle |
 | `FixErrors` | The latest file has errors | Every cycle |
 | `PayResubmissionFee` | The latest file is valid and no payment reference is recorded | Resubmissions only |
 | `SubmitToRegulator` | The latest file is valid, and on a resubmission the payment reference is recorded | Every cycle |
@@ -93,12 +95,17 @@ the next step is worked out from them.
 
 - A producer step can only be taken when it is the next step; otherwise the API answers 409
   `packaging.step_not_available`. So the order of the journey is enforced in one place.
-- A new upload is allowed at any point in an open cycle, whatever the next step is.
+- A new upload is allowed at any point in an open cycle, whatever the next step is, **except while a file is being
+  uploaded**: see [One upload at a time](#one-upload-at-a-time-and-a-time-limit-for-its-result).
+- The "latest file" is the newest upload a file was sent for. An upload that has only been started (the upload page
+  was shown) isn't one, so showing that page doesn't change the next step or hide a file that has been checked.
 - **An upload and a submit that overlap can't both be saved.** The second to save gets 409
   `packaging.concurrent_change` and the caller reloads. Without this, the file submitted might not be the latest
   file. It works because the version check is on the submission's own row, and every upload that adds a file
-  changes that row (`upload_count`). An upload that reuses a file still waiting for the uploader adds nothing, and
-  can't overlap a submit: a submit needs the latest file to be valid. A new aggregate method that only adds or changes a file or cycle row is not checked this way:
+  changes that row (`upload_count`). So does a file being sent (step 4 of [Uploading a file](#uploading-a-file)),
+  which is when an upload becomes the latest file: it can't overlap a submit either. `upload_count` is only there
+  for this, and its value isn't used. An upload that reuses a file not yet sent adds nothing, and doesn't need to:
+  until it is sent it isn't the latest file. A new aggregate method that only adds or changes a file or cycle row is not checked this way:
   if it must not overlap another step, it has to change the submission row too.
 - Warnings don't block. The view carries the latest file's `warningCount`, and the frontend shows the warnings before
   the submit page.
@@ -117,10 +124,41 @@ which scans them and puts clean ones in S3. It tells this API the result with it
                                             metadata: { uploadReference } }
                           <- uploadUrl
 3. Browser  -> uploader   the user posts the file to uploadUrl. The form's file input is named "file"
-4. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } },
+4. Frontend -> API        POST /packaging/submissions/{id}/file-sent  { fileId }, when the uploader sends the
+                          browser back
+                          <- the submission. The first call records that that file was sent
+5. Uploader -> API        POST <callbackPath>  { form: { file: { fileStatus, filename, s3Bucket, s3Key, errorCode } },
                                                  metadata: { uploadReference } }
-5. Frontend -> API        GET /packaging/submissions/{id}, until nextStep is no longer AwaitFileCheck
+6. Frontend -> API        step 4 again, until nextStep is no longer AwaitFileCheck
 ```
+
+### One upload at a time, and a time limit for its result
+
+A file row that is `Uploading` is at one of two stages, told apart by `sent_at`:
+
+| Stage | Means | Starting another upload |
+|---|---|---|
+| Not sent (`sent_at` is null) | The upload page was shown. No file has gone to the uploader, as far as this API knows | Allowed: the same row is offered again |
+| In progress (`sent_at` is set) | The frontend said the file was sent (step 4). Its result is awaited | Refused: 409 `packaging.upload_in_progress`, with the submission's id in `packagingSubmissionId`, so the frontend can show its waiting page |
+
+- **The time limit runs from when the file was sent.** Step 4 sets `times_out_at`, `Packaging:UploadTimeoutSeconds`
+  later (240 by default). If the uploader hasn't reported by then, the file is `Failed`, the next step is
+  `UploadFile`, and another upload can start.
+- **A report that comes after the limit is ignored.** It is answered 204, so the uploader doesn't send it again, and
+  the file stays `Failed`. The file may be in S3; nothing here refers to it.
+- **`Failed` is saved by the next command that looks at the upload** (start, file-sent, the callback), since nothing
+  runs on a timer. A read saves nothing, but works the same answer out from `times_out_at`, so `nextStep` and the
+  file's status are right from the moment the limit passes.
+- **An upload that is never sent has no time limit.** It is the form nobody used, and the next upload takes its row.
+- **Step 4 names the file, and only the newest upload can be marked.** The waiting page calls it each time it asks,
+  and an old waiting page can be reopened at any time. A call for a file that already has a result, or for any file
+  but the newest upload, changes nothing and returns the submission. Without the file id, a page still asking about
+  a checked file would mark a newer, unused upload as sent, and hide the checked file behind it.
+- **Sending a file is refused once the cycle is submitted** (409 `packaging.upload_not_allowed`), and the uploader's
+  report for such a file is ignored. That is an upload page left open in one tab while the checked file is submitted
+  from another.
+- **What this API can't see:** a file still travelling from the browser to the uploader. Until step 4, a second tab
+  can still be given a form. `uploadReference`, below, is what tells the two tabs apart.
 
 - **How the callback finds its submission:** the callback path is made for one upload and contains this API's file id
   (`/packaging/file-uploads/{fileId}/scan-result/{token}`). A file row belongs to one submission and one cycle.
@@ -135,17 +173,16 @@ which scans them and puts clean ones in S3. It tells this API the result with it
 - **A callback with no `file` in it is a rejected file, with no code.** That is an upload form whose file input
   isn't named `file`. It is answered 204 like any other: the uploader sends a callback again until it gets a 2xx.
 - **A form sent with no file chosen never reaches this API.** The uploader marks the upload ready and sends no
-  callback, so the file row stays `Uploading`. The frontend finds out by asking the uploader's status, and sends the
-  user back to choose a file.
-- **Starting an upload again reuses the file row until a file arrives.** The frontend starts an upload each time it
-  shows the upload page, before a file is chosen. While the latest file is still `Uploading`, step 1 returns that
-  same `fileId` and `callbackPath` and adds no row; it records the user and time again. A new row is added once the
-  latest file has been stored or rejected.
-- **Two files can be posted for one file row, and the first to report is kept.** `Uploading` means both "the page
-  was shown" and "a file was posted and is being scanned", and this API can't tell them apart. So a second tab,
-  Back and a reload, or another user of the organisation can start an upload on a row whose file is already with
-  the uploader, and post a second file. Both reports come to the same callback path. The first is recorded; the
-  second finds the row no longer `Uploading` and changes nothing.
+  callback. The frontend finds out by asking the uploader's status, sends the user back to choose a file, and
+  doesn't call step 4, so the row is still not sent and the next upload takes it.
+- **Starting an upload again reuses the file row until a file is sent.** The frontend starts an upload each time it
+  shows the upload page, before a file is chosen. While the newest row is not sent, step 1 returns that same
+  `fileId` and `callbackPath` and adds no row; it records the user and time again. A new row is added once the
+  newest file has been stored, rejected or failed.
+- **Two files can be posted for one file row, and the first to report is kept.** Two upload pages can be open
+  before either file is sent: a second tab, or another user of the organisation. Both have the same row and
+  callback path, and both can post a file. The first report is recorded; the second finds the row no longer
+  `Uploading` and changes nothing.
 - **`uploadReference` says which upload was kept.** The frontend makes a reference for each upload and gives it to
   the uploader as `metadata.uploadReference`; the uploader sends it back with its report, and it is stored on the
   file row and returned as `latestFile.uploadReference`. A waiting page compares it with its own: if they differ,

@@ -16,6 +16,7 @@ public static class PackagingModule
         services.AddModuleDbContext<PackagingDbContext>();
         services.AddHandlersFromAssembly(typeof(PackagingModule).Assembly);
         services.AddScoped<IPackagingSubmissionRepository, PackagingSubmissionRepository>();
+        services.AddOptions<PackagingOptions>().BindConfiguration("Packaging").ValidateDataAnnotations().ValidateOnStart();
 
         // PLACEHOLDER: passes every file. Replace with the real validator when it is built.
         services.AddScoped<IPackagingFileValidator, PlaceholderPackagingFileValidator>();

@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using WasteSubmitRegPackaging.SharedKernel.Infrastructure.Http;
 using WasteSubmitRegPackaging.SharedKernel.Users;
 
@@ -40,12 +43,20 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         var producer = NewProducer();
         using var client = Client(app, producer);
 
-        // The first upload creates the submission.
+        // The first upload creates the submission. Until a file is sent there is nothing to wait for.
         var upload = await StartUploadAsync(client, producer);
-        using (var waiting = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct)))
+        using (var started = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct)))
         {
-            Assert.Equal("InProgress", waiting.RootElement.GetProperty("status").GetString());
+            Assert.Equal("InProgress", started.RootElement.GetProperty("status").GetString());
+            Assert.Equal("UploadFile", started.RootElement.GetProperty("nextStep").GetString());
+            Assert.Equal(JsonValueKind.Null, started.RootElement.GetProperty("cycle").GetProperty("latestFile").ValueKind);
+        }
+
+        // The uploader has the file and sends the browser back: the frontend says so, and waits.
+        using (var waiting = await Json(await FileSentAsync(client, upload)))
+        {
             Assert.Equal("AwaitFileCheck", waiting.RootElement.GetProperty("nextStep").GetString());
+            Assert.Equal("Uploading", waiting.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
         }
 
         // The uploader reports the file stored, which starts validation. The placeholder validator passes it at once.
@@ -99,7 +110,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     [Fact]
-    public async Task Starting_an_upload_again_before_a_file_arrives_gives_the_same_file_and_callback()
+    public async Task Starting_an_upload_again_before_a_file_is_sent_gives_the_same_file_and_callback()
     {
         // The frontend starts an upload each time it shows the upload page, so a refresh must not add a file.
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
@@ -117,9 +128,9 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task Two_files_posted_for_one_file_row_keep_the_first_to_report_and_say_which_upload_it_was()
     {
-        // The upload page is shown again after a file was posted but before its report: in a second tab, after Back,
-        // or by another user of the organisation. Both uploads have the same file row and callback. The first report
-        // is kept, the second changes nothing, and uploadReference tells each caller whether the file kept is its own.
+        // The upload page is shown twice before either file is known to have been sent: in a second tab, or by another
+        // user of the organisation. Both uploads have the same file row and callback. The first report is kept, the
+        // second changes nothing, and uploadReference tells each caller whether the file kept is its own.
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var app = App();
         var producer = NewProducer();
@@ -266,6 +277,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, upload);
 
         var callback = await CallbackAsync(app, $"/packaging/file-uploads/{upload.FileId}/scan-result/not-the-token", Stored());
 
@@ -290,6 +302,165 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
         using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
         Assert.Equal("packaging.csv", body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("fileName").GetString());
+    }
+
+    [Fact]
+    public async Task While_a_file_is_being_uploaded_another_upload_cannot_start()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, upload);
+
+        var refused = await client.PostAsJsonAsync("/packaging/submissions/file-uploads",
+            new { organisationId = producer.OrganisationId, submissionPeriod = Period }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        using (var problem = await Json(refused))
+        {
+            Assert.Equal("packaging.upload_in_progress", problem.RootElement.GetProperty("errorCode").GetString());
+            Assert.Equal(upload.SubmissionId, problem.RootElement.GetProperty("packagingSubmissionId").GetGuid());
+        }
+
+        // Its result ends the wait, and the producer can upload again.
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
+        var next = await StartUploadAsync(client, producer);
+        Assert.NotEqual(upload.FileId, next.FileId);
+    }
+
+    [Fact]
+    public async Task An_upload_whose_result_does_not_come_in_time_is_failed_and_a_late_report_changes_nothing()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        var clock = new AdjustableTimeProvider();
+        await using var app = App().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(clock);
+        }));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, upload);
+
+        clock.Advance(TimeSpan.FromSeconds(239));
+        using (var waiting = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct)))
+            Assert.Equal("AwaitFileCheck", waiting.RootElement.GetProperty("nextStep").GetString());
+
+        // The time limit is 240 seconds from when the file was sent. A read shows the failure before anything saves it.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using (var timedOut = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct)))
+        {
+            Assert.Equal("UploadFile", timedOut.RootElement.GetProperty("nextStep").GetString());
+            Assert.Equal("Failed", timedOut.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
+        }
+
+        // The uploader's report comes too late: it is answered, so it isn't sent again, and ignored.
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
+
+        using (var afterLateReport = await Json(await FileSentAsync(client, upload)))
+        {
+            var file = afterLateReport.RootElement.GetProperty("cycle").GetProperty("latestFile");
+            Assert.Equal("Failed", file.GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, file.GetProperty("fileName").ValueKind);
+            Assert.Equal("UploadFile", afterLateReport.RootElement.GetProperty("nextStep").GetString());
+        }
+
+        var next = await StartUploadAsync(client, producer);
+        Assert.NotEqual(upload.FileId, next.FileId);
+    }
+
+    [Fact]
+    public async Task Starting_an_upload_without_sending_a_file_leaves_the_checked_file_as_it_was()
+    {
+        // Showing the upload page starts an upload. Going back to it, or opening it and leaving, must not undo a file
+        // that has already been checked.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var checkedUpload = await StartUploadAsync(client, producer);
+        await CallbackAsync(app, checkedUpload.CallbackPath, Stored());
+
+        var started = await StartUploadAsync(client, producer);
+
+        Assert.NotEqual(checkedUpload.FileId, started.FileId);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{checkedUpload.SubmissionId}", Ct));
+        Assert.Equal("SubmitToRegulator", body.RootElement.GetProperty("nextStep").GetString());
+        Assert.Equal(checkedUpload.FileId, body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, checkedUpload)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_the_submissions_own_producer_can_say_a_file_was_sent()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var owner = NewProducer();
+        using var ownerClient = Client(app, owner);
+        var upload = await StartUploadAsync(ownerClient, owner);
+        using var other = Client(app, NewProducer());
+
+        var body = new { fileId = upload.FileId };
+
+        var forAnother = await other.PostAsJsonAsync($"/packaging/submissions/{upload.SubmissionId}/file-sent", body, Ct);
+        var forNone = await ownerClient.PostAsJsonAsync($"/packaging/submissions/{Guid.NewGuid()}/file-sent", body, Ct);
+        var withNoFile = await ownerClient.PostAsJsonAsync($"/packaging/submissions/{upload.SubmissionId}/file-sent", new { }, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, forAnother.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, forNone.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, withNoFile.StatusCode);
+    }
+
+    [Fact]
+    public async Task Asking_about_a_checked_file_again_does_not_mark_a_newer_upload_as_sent()
+    {
+        // The waiting page calls file-sent each time it asks. Back to an old waiting page, or one still open, must not
+        // turn an upload that has only been started into one in progress.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var checkedUpload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, checkedUpload);
+        await CallbackAsync(app, checkedUpload.CallbackPath, Stored());
+        var started = await StartUploadAsync(client, producer);
+
+        using var body = await Json(await FileSentAsync(client, checkedUpload));
+
+        Assert.Equal("SubmitToRegulator", body.RootElement.GetProperty("nextStep").GetString());
+        Assert.Equal(checkedUpload.FileId, body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("id").GetGuid());
+        // Nothing is in progress, so the upload page can be shown again: it is offered the same unsent file.
+        Assert.Equal(started, await StartUploadAsync(client, producer));
+    }
+
+    [Fact]
+    public async Task Once_the_submission_has_gone_to_the_regulator_a_file_for_it_is_neither_sent_nor_stored()
+    {
+        // The upload page is open in a second tab when the checked file is submitted from the first.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var checkedUpload = await StartUploadAsync(client, producer);
+        await CallbackAsync(app, checkedUpload.CallbackPath, Stored());
+        var openInAnotherTab = await StartUploadAsync(client, producer);
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, checkedUpload)).StatusCode);
+
+        var sent = await client.PostAsJsonAsync(
+            $"/packaging/submissions/{openInAnotherTab.SubmissionId}/file-sent", new { fileId = openInAnotherTab.FileId }, Ct);
+        var report = await CallbackAsync(app, openInAnotherTab.CallbackPath, Stored("late.csv"));
+
+        Assert.Equal(HttpStatusCode.Conflict, sent.StatusCode);
+        Assert.Equal("packaging.upload_not_allowed", await Code(sent));
+        Assert.Equal(HttpStatusCode.NoContent, report.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{checkedUpload.SubmissionId}", Ct));
+        Assert.Equal("SubmittedToRegulator", body.RootElement.GetProperty("status").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal(checkedUpload.FileId, file.GetProperty("id").GetGuid());
+        Assert.Equal("packaging.csv", file.GetProperty("fileName").GetString());
     }
 
     [Fact]
@@ -339,6 +510,15 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             body.RootElement.GetProperty("packagingSubmissionId").GetGuid(),
             body.RootElement.GetProperty("fileId").GetGuid(),
             body.RootElement.GetProperty("callbackPath").GetString()!);
+    }
+
+    /// <summary>As the frontend's "checking" page calls, once the uploader has sent the browser back to it.</summary>
+    private static async Task<HttpResponseMessage> FileSentAsync(HttpClient client, Upload upload)
+    {
+        var response = await client.PostAsJsonAsync(
+            $"/packaging/submissions/{upload.SubmissionId}/file-sent", new { fileId = upload.FileId }, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return response;
     }
 
     /// <summary>As the CDP uploader calls: no API key and no user headers.</summary>
@@ -426,5 +606,15 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     {
         using var problem = await Json(response);
         return problem.RootElement.GetProperty("errorCode").GetString();
+    }
+
+    /// <summary>The real time, moved on by however much a test has waited.</summary>
+    private sealed class AdjustableTimeProvider : TimeProvider
+    {
+        private TimeSpan _ahead = TimeSpan.Zero;
+
+        public void Advance(TimeSpan by) => _ahead += by;
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _ahead;
     }
 }

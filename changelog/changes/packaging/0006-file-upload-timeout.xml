@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): one upload at a time, and a time limit for its result.
+
+  sent_at is when the caller said the file had gone to the CDP uploader. From then the upload is in progress and no
+  other can start. times_out_at is when to stop waiting for the uploader's report: an upload still Uploading then is
+  Failed, and a report that comes later is ignored. See docs/packaging_workflow.md.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0009-file-upload-timeout" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE pkg_submission_file
+                ADD COLUMN sent_at      timestamptz,
+                ADD COLUMN times_out_at timestamptz;
+
+            ALTER TABLE pkg_submission_file DROP CONSTRAINT ck_pkg_submission_file_status;
+            ALTER TABLE pkg_submission_file ADD CONSTRAINT ck_pkg_submission_file_status
+                CHECK (status IN ('Uploading', 'Failed', 'Rejected', 'Validating', 'Invalid', 'Valid'));
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

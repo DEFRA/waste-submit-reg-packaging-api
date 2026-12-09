@@ -13,7 +13,12 @@ internal sealed record StartPackagingFileUploadCommand(
     : ICommand<StartPackagingFileUploadResult>;
 
 /// <param name="CallbackToken">The secret that goes in the callback URL given to the uploader.</param>
-internal sealed record StartPackagingFileUploadResult(Guid PackagingSubmissionId, Guid FileId, string CallbackToken);
+/// <param name="UploadInProgress">
+/// True when no upload was started, because a file is already being uploaded for the submission. The endpoint answers
+/// 409 with the submission's id, so the caller can wait for that upload's result.
+/// </param>
+internal sealed record StartPackagingFileUploadResult(
+    Guid PackagingSubmissionId, Guid FileId, string CallbackToken, bool UploadInProgress = false);
 
 /// <summary>
 /// The start of an upload, and the only place a packaging submission is created: the first upload for a submitter
@@ -58,7 +63,11 @@ internal sealed class StartPackagingFileUploadHandler(
 
         var started = submission.StartFileUpload(command.Producer, NewCallbackToken(), now);
         if (started.IsFailure)
-            return started.Error;
+        {
+            return started.Error == PackagingErrors.UploadInProgress
+                ? new StartPackagingFileUploadResult(submission.Id.Value, Guid.Empty, string.Empty, UploadInProgress: true)
+                : started.Error;
+        }
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
         return saved.IsSuccess

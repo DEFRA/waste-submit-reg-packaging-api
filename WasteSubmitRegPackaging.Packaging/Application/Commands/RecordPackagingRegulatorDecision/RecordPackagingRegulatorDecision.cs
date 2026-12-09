@@ -26,12 +26,12 @@ internal sealed class RecordPackagingRegulatorDecisionHandler(
 
         // Still to add: check the regulator's nation matches the submitter's (403).
 
-        var decided = submission.RecordRegulatorDecision(
-            command.Decision, command.Regulator, command.Comments, timeProvider.GetUtcNow());
+        var now = timeProvider.GetUtcNow();
+        var decided = submission.RecordRegulatorDecision(command.Decision, command.Regulator, command.Comments, now);
         if (decided.IsFailure)
             return decided.Error;
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
-        return saved.IsSuccess ? PackagingSubmissionView.From(submission) : saved.Error;
+        return saved.IsSuccess ? PackagingSubmissionView.From(submission, now) : saved.Error;
     }
 }

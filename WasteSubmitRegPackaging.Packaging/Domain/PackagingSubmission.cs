@@ -47,8 +47,9 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     public PackagingSubmissionStatus Status { get; private set; }
 
     /// <summary>
-    /// The number of uploads started. It is here so that every upload changes the submission's own row, which is the
-    /// row the version check is on: an upload and a submit that overlap can't both be saved.
+    /// Counts uploads started and files sent. Its value isn't used: it is here so that each of those changes the
+    /// submission's own row, which is the row the version check is on. So an upload, or a file being sent, and a
+    /// submit that overlap can't both be saved.
     /// </summary>
     public int UploadCount { get; private set; }
 
@@ -63,8 +64,15 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// <summary>The cycle in hand: the open one, or the last one decided.</summary>
     public SubmissionCycle CurrentCycle => _cycles.MaxBy(cycle => cycle.CycleNumber)!;
 
-    /// <summary>The newest upload in the current cycle, whatever happened to it.</summary>
+    /// <summary>
+    /// The newest upload in the current cycle that a file was sent for, whatever happened to it. An upload that has
+    /// only been started (the upload page was shown) isn't one: showing that page changes nothing a producer sees.
+    /// </summary>
     public SubmissionFile? LatestFile =>
+        _files.Where(file => file.SubmissionCycleId == CurrentCycle.Id && !file.IsNotSent).MaxBy(file => (file.StartedAt, file.Id));
+
+    /// <summary>The newest upload in the current cycle, sent or not.</summary>
+    private SubmissionFile? NewestUpload() =>
         _files.Where(file => file.SubmissionCycleId == CurrentCycle.Id).MaxBy(file => (file.StartedAt, file.Id));
 
     /// <summary>
@@ -101,14 +109,15 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// What the producer has to do next, or null when there is nothing for them to do (the status says why).
     /// Every producer step below checks it, so a step can only be taken when it is the next one.
     /// </summary>
-    public PackagingNextStep? NextStep()
+    /// <param name="now">An upload past its time limit counts as failed from that moment, saved or not.</param>
+    public PackagingNextStep? NextStep(DateTimeOffset now)
     {
         if (Status != PackagingSubmissionStatus.InProgress)
             return null;
 
-        return LatestFile?.Status switch
+        return LatestFile?.StatusAt(now) switch
         {
-            null or PackagingFileStatus.Rejected => PackagingNextStep.UploadFile,
+            null or PackagingFileStatus.Rejected or PackagingFileStatus.Failed => PackagingNextStep.UploadFile,
             // Two waits, one step: the caller re-reads until it moves on, and needn't know which it is waiting for.
             PackagingFileStatus.Uploading or PackagingFileStatus.Validating => PackagingNextStep.AwaitFileCheck,
             PackagingFileStatus.Invalid => PackagingNextStep.FixErrors,
@@ -122,9 +131,12 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// Records that an upload has started. A producer can upload again at any point in an open cycle. After the
     /// regulator's decision, an upload opens the next cycle.
     ///
-    /// An upload is started each time the upload page is shown, before any file is chosen. So when the latest file
-    /// is still waiting for the uploader's report, that file is offered again and no row is added: showing the page
-    /// again, or leaving it, doesn't leave a file behind each time.
+    /// An upload is started each time the upload page is shown, before any file is chosen. So an upload that no file
+    /// has been sent for is offered again and no row is added: showing the page again, or leaving it, doesn't leave
+    /// a file behind each time.
+    ///
+    /// Once a file has been sent, no other upload can start until the uploader reports or the time limit passes
+    /// (<see cref="PackagingErrors.UploadInProgress"/>).
     /// </summary>
     /// <param name="callbackToken">
     /// The secret the uploader's callback must present for a new file. A file offered again keeps the token it has.
@@ -142,16 +154,63 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
             Status = PackagingSubmissionStatus.InProgress;
         }
 
-        if (LatestFile is { Status: PackagingFileStatus.Uploading } unused)
+        FailUploadIfTimedOut(now);
+
+        var newest = NewestUpload();
+
+        if (newest is not null && newest.IsInProgress(now))
+            return PackagingErrors.UploadInProgress;
+
+        if (newest is { IsNotSent: true })
         {
-            unused.OfferAgain(startedBy.UserId, now);
-            return unused;
+            newest.OfferAgain(startedBy.UserId, now);
+            return newest;
         }
 
         var file = new SubmissionFile(CurrentCycle.Id, callbackToken, startedBy.UserId, now);
         _files.Add(file);
         UploadCount++;
         return file;
+    }
+
+    /// <summary>
+    /// The caller says a file has gone to the uploader for one upload: the browser has come back from it. That upload
+    /// is in progress from now, and has until <paramref name="timeout"/> from now for the uploader to report.
+    ///
+    /// It can be called any number of times, and for any file: it only records anything the first time, and only for
+    /// the newest upload. So a page still asking about an earlier file can't mark a newer upload as sent.
+    ///
+    /// From here the file is the latest file, so this is refused once the cycle has been submitted, and it changes the
+    /// submission's own row (see <see cref="UploadCount"/>) so that it can't overlap a submit.
+    /// </summary>
+    /// <param name="fileId">The file the caller was given when it started the upload.</param>
+    public Result RecordFileSent(Guid fileId, DateTimeOffset now, TimeSpan timeout)
+    {
+        FailUploadIfTimedOut(now);
+
+        if (NewestUpload() is not { IsNotSent: true } upload || upload.Id != fileId)
+            return Result.Success();
+
+        if (Status != PackagingSubmissionStatus.InProgress)
+            return PackagingErrors.UploadNotAllowed(Status);
+
+        upload.MarkSent(now, timeout);
+        UploadCount++;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Marks the upload Failed if its file was sent and the uploader hasn't reported within the time limit. Every
+    /// command that looks at the upload calls it first, so a Failed upload is saved the next time anything is.
+    /// </summary>
+    /// <returns>True if the upload was marked Failed just now.</returns>
+    public bool FailUploadIfTimedOut(DateTimeOffset now)
+    {
+        if (NewestUpload() is not { } upload || !upload.HasTimedOut(now))
+            return false;
+
+        upload.Fail();
+        return true;
     }
 
     /// <summary>The uploader stored the file. It now waits for validation, which is a step of its own.</summary>
@@ -180,7 +239,7 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// </summary>
     public Result RecordResubmissionFeePayment(string paymentReference, DateTimeOffset now)
     {
-        if (StepNotNext(PackagingNextStep.PayResubmissionFee) is { } error)
+        if (StepNotNext(PackagingNextStep.PayResubmissionFee, now) is { } error)
             return error;
 
         CurrentCycle.RecordPayment(paymentReference, now);
@@ -192,7 +251,7 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// <param name="submittedBy">The name given on the declaration.</param>
     public Result SubmitToRegulator(ProducerUser submittedByUser, Guid fileId, string submittedBy, DateTimeOffset now)
     {
-        if (StepNotNext(PackagingNextStep.SubmitToRegulator) is { } error)
+        if (StepNotNext(PackagingNextStep.SubmitToRegulator, now) is { } error)
             return error;
 
         if (LatestFile!.Id != fileId)
@@ -220,6 +279,6 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
         return Result.Success();
     }
 
-    private Error? StepNotNext(PackagingNextStep step) =>
-        NextStep() == step ? null : PackagingErrors.StepNotAvailable(step, NextStep());
+    private Error? StepNotNext(PackagingNextStep step, DateTimeOffset now) =>
+        NextStep(now) == step ? null : PackagingErrors.StepNotAvailable(step, NextStep(now));
 }
