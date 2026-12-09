@@ -483,6 +483,24 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     [Fact]
+    public async Task A_client_with_only_the_read_scope_cannot_start_an_upload()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        // The same database and test client as App(), without the write scope: the client can read, not write.
+        await using var readOnlyApp = new AclTestFactory(PostgresSettings.For(database.ConnectionDetails));
+        var producer = NewProducer();
+        using var readOnly = Client(readOnlyApp, producer);
+
+        var start = await readOnly.PostAsJsonAsync("/packaging/submissions/file-uploads",
+            new { organisationId = producer.OrganisationId, submissionPeriod = Period }, Ct);
+        var tile = await readOnly.GetAsync(Tile(producer), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, start.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, tile.StatusCode);
+        Assert.Equal("packaging.not_started", await Code(tile));
+    }
+
+    [Fact]
     public async Task An_upload_for_a_period_that_does_not_exist_is_a_400()
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
