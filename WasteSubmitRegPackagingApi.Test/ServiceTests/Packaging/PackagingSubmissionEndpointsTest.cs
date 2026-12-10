@@ -76,6 +76,8 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             Assert.Equal("Valid", file.GetProperty("status").GetString());
             Assert.Equal("packaging.csv", file.GetProperty("fileName").GetString());
             Assert.Equal(0, file.GetProperty("errorCount").GetInt32());
+            // When the file was sent, which is the time a frontend shows as its upload time.
+            Assert.Equal(JsonValueKind.String, file.GetProperty("sentAt").ValueKind);
             // Where the file is stored, and the callback secret, are not for the frontend.
             Assert.False(file.TryGetProperty("s3Key", out _));
             Assert.False(file.TryGetProperty("callbackToken", out _));

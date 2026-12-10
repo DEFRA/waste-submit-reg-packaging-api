@@ -39,8 +39,8 @@ internal sealed record PackagingSubmissionView(
                 file is null
                     ? null
                     : new SubmissionFileView(
-                        file.Id, file.StatusAt(now), file.FileName, file.ErrorCount, file.WarningCount, file.StartedAt, file.RejectionCode,
-                        file.UploadReference),
+                        file.Id, file.StatusAt(now), file.FileName, file.ErrorCount, file.WarningCount, file.StartedAt, file.SentAt,
+                        file.RejectionCode, file.UploadReference),
                 cycle.PaymentReference,
                 cycle.SubmittedFileId,
                 cycle.SubmittedAt,
@@ -63,6 +63,8 @@ internal sealed record SubmissionCycleView(
     string? DecisionComments,
     DateTimeOffset? DecidedAt);
 
+/// <param name="StartedAt">When the upload was last offered to a user: the upload page was shown.</param>
+/// <param name="SentAt">When the file was sent to the CDP uploader. This is the time the file was uploaded.</param>
 /// <param name="RejectionCode">
 /// On a rejected file, the CDP uploader's code for why, for example <c>FILE_VIRUS</c>. Null when its report had no file.
 /// </param>
@@ -78,5 +80,6 @@ internal sealed record SubmissionFileView(
     int? ErrorCount,
     int? WarningCount,
     DateTimeOffset StartedAt,
+    DateTimeOffset? SentAt,
     string? RejectionCode,
     string? UploadReference);
