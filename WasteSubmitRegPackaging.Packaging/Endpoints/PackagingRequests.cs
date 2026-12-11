@@ -17,6 +17,13 @@ public sealed class StartPackagingFileUploadRequest
     /// <summary>The submission period's name, for example "July to December 2025".</summary>
     [Required, StringLength(100)]
     public string? SubmissionPeriod { get; init; }
+
+    /// <summary>
+    /// The <c>fileId</c> of an upload the caller started and now abandons, because it can't say whether a file was
+    /// sent for it: its user was signed out when the upload form was sent. Only the newest upload is abandoned, and
+    /// only if no file has been recorded as sent for it; otherwise this is ignored.
+    /// </summary>
+    public Guid? AbandonedFileId { get; init; }
 }
 
 /// <param name="CallbackPath">

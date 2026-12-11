@@ -270,6 +270,85 @@ public class PackagingSubmissionTest
     }
 
     [Fact]
+    public void Abandoning_the_upload_no_file_was_sent_for_fails_it_and_adds_a_file()
+    {
+        // The caller can't say whether a file went to the uploader, so a report may still come for the abandoned
+        // upload. It must not be taken for the new one's: the new upload has a file and a token of its own.
+        var submission = Started(out var abandoned);
+
+        var next = submission.StartFileUpload(TestUsers.Producer, "token-2", Later(), abandoned.Id).Value;
+
+        Assert.NotSame(abandoned, next);
+        Assert.Equal(PackagingFileStatus.Failed, abandoned.Status);
+        Assert.True(abandoned.WasAbandoned);
+        Assert.Equal("token-2", next.CallbackToken);
+        Assert.True(next.IsNotSent);
+        Assert.Equal(2, submission.Files.Count);
+    }
+
+    [Fact]
+    public void An_abandoned_upload_is_never_the_latest_file()
+    {
+        var submission = Started(out var valid);
+        Validated(submission, valid, PackagingFileCheck.Passed);
+        var abandoned = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
+
+        submission.StartFileUpload(TestUsers.Producer, "token-3", Later(), abandoned.Id);
+
+        Assert.True(abandoned.WasAbandoned);
+        Assert.Same(valid, submission.LatestFile);
+        Assert.Equal(PackagingNextStep.SubmitToRegulator, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void An_abandoned_upload_with_nothing_before_it_leaves_no_latest_file()
+    {
+        var submission = Started(out var abandoned);
+
+        submission.StartFileUpload(TestUsers.Producer, "token-2", Later(), abandoned.Id);
+
+        Assert.Null(submission.LatestFile);
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void Abandoning_any_upload_but_the_newest_changes_nothing()
+    {
+        var submission = Started(out var first);
+
+        var again = submission.StartFileUpload(TestUsers.Producer, "token-2", Later(), Guid.NewGuid()).Value;
+
+        Assert.Same(first, again);
+        Assert.True(first.IsNotSent);
+        Assert.Single(submission.Files);
+    }
+
+    [Fact]
+    public void An_upload_whose_file_was_sent_cannot_be_abandoned()
+    {
+        var submission = Started(out var sent);
+        submission.RecordFileSent(sent.Id, _now, s_timeout);
+
+        var started = submission.StartFileUpload(TestUsers.Producer, "token-2", Later(), sent.Id);
+
+        Assert.Equal("packaging.upload_in_progress", started.Error?.Code);
+        Assert.Equal(PackagingFileStatus.Uploading, sent.Status);
+        Assert.Same(sent, submission.LatestFile);
+    }
+
+    [Fact]
+    public void An_upload_with_a_result_cannot_be_abandoned()
+    {
+        var submission = Started(out var valid);
+        Validated(submission, valid, PackagingFileCheck.Passed);
+
+        submission.StartFileUpload(TestUsers.Producer, "token-2", Later(), valid.Id);
+
+        Assert.Equal(PackagingFileStatus.Valid, valid.Status);
+        Assert.Same(valid, submission.LatestFile);
+    }
+
+    [Fact]
     public void A_rejected_file_records_which_upload_it_was()
     {
         var submission = Started(out var file);

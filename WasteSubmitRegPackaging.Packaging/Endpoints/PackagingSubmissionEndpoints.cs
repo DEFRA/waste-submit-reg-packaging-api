@@ -58,7 +58,10 @@ internal static class PackagingSubmissionEndpoints
                 "Give the CDP uploader this API's URL followed by callbackPath as its callback. callbackPath holds a " +
                 "secret: don't log it or send it to the browser. The upload form's file input must be named \"file\". " +
                 "While a file is being uploaded for the submission, no other upload can start: the answer is 409 with " +
-                "errorCode packaging.upload_in_progress and the submission's id in packagingSubmissionId.")
+                "errorCode packaging.upload_in_progress and the submission's id in packagingSubmissionId. " +
+                "abandonedFileId names an upload the caller started and can't say a file was sent for: if it is the " +
+                "newest upload and no file was recorded as sent, it is Failed, a report that comes for it is " +
+                "ignored, and the upload started is a new one.")
             .ProducesBadRequestProblem()
             .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireAuthorization(ModulePolicies.Write)
@@ -154,7 +157,8 @@ internal static class PackagingSubmissionEndpoints
         // The Required checks have already run, so the ! operators are safe.
         var result = await handler.HandleAsync(
             new StartPackagingFileUploadCommand(
-                currentUser.Producer!, request.OrganisationId!.Value, request.ComplianceSchemeId, request.SubmissionPeriod!),
+                currentUser.Producer!, request.OrganisationId!.Value, request.ComplianceSchemeId, request.SubmissionPeriod!,
+                request.AbandonedFileId),
             cancellationToken);
 
         if (result.IsFailure)

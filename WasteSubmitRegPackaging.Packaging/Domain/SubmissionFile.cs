@@ -22,6 +22,10 @@ internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
 /// <item><b>Timed out.</b> <see cref="TimesOutAt"/> passed with no report. The upload is <c>Failed</c>, and a report
 /// that comes later is ignored.</item>
 /// </list>
+///
+/// An upload that was not sent can instead be <b>abandoned</b> by the caller that started it
+/// (<see cref="WasAbandoned"/>). It is <c>Failed</c> with no <see cref="SentAt"/>, was never the latest file, and a
+/// report that comes for it is ignored.
 /// </summary>
 internal sealed class SubmissionFile
 {
@@ -96,6 +100,12 @@ internal sealed class SubmissionFile
 
     /// <summary>The upload page was shown and no file has been sent for it.</summary>
     public bool IsNotSent => Status == PackagingFileStatus.Uploading && SentAt is null;
+
+    /// <summary>
+    /// The caller gave the upload up before any file was known to be sent: it could no longer say whether one had
+    /// been. A timed out upload is Failed too, but it was sent.
+    /// </summary>
+    public bool WasAbandoned => Status == PackagingFileStatus.Failed && SentAt is null;
 
     /// <summary>The file was sent and the wait for the uploader's report is over. It may not be saved as Failed yet.</summary>
     public bool HasTimedOut(DateTimeOffset now) => Status == PackagingFileStatus.Uploading && TimesOutAt <= now;
