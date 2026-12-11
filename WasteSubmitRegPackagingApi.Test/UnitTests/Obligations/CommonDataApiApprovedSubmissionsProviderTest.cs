@@ -166,6 +166,100 @@ public class CommonDataApiApprovedSubmissionsProviderTest
         Assert.Equal("https://common-data-api.test/api/submissions/v1/pom/approved-submissions/2024", handler.LastRequest?.RequestUri?.ToString());
     }
 
+    [Fact]
+    public async Task Filtered_method_returns_empty_items_when_the_single_organisation_route_has_no_content()
+    {
+        var (provider, _) = CreateProvider("", HttpStatusCode.NoContent);
+
+        var result = await provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public async Task Filtered_method_returns_a_holding_company_and_its_subsidiary_with_their_own_totals()
+    {
+        var (provider, _) = CreateProvider("""
+            [
+              { "submitterType": "DirectRegistrant", "submitterId": "11111111-1111-4111-8111-111111111111", "organisationId": "11111111-1111-4111-8111-111111111111", "packagingMaterial": "PL", "packagingMaterialWeightKg": 400000 },
+              { "submitterType": "DirectRegistrant", "submitterId": "11111111-1111-4111-8111-111111111111", "organisationId": "11111111-1111-4111-8111-111111111111", "packagingMaterial": "PL", "packagingMaterialWeightKg": 12350 },
+              { "submitterType": "DirectRegistrant", "submitterId": "11111111-1111-4111-8111-111111111111", "organisationId": "66666666-6666-4666-8666-666666666666", "packagingMaterial": "PL", "packagingMaterialWeightKg": 500 },
+              { "submitterType": "DirectRegistrant", "submitterId": "11111111-1111-4111-8111-111111111111", "organisationId": "66666666-6666-4666-8666-666666666666", "packagingMaterial": "GL", "packagingMaterialWeightKg": 70 }
+            ]
+            """);
+
+        var result = await provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("11111111-1111-4111-8111-111111111111"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            new[]
+            {
+                (Guid.Parse("11111111-1111-4111-8111-111111111111"), "PL:412350"),
+                (Guid.Parse("66666666-6666-4666-8666-666666666666"), "PL:500,GL:70")
+            },
+            result!.Items.Select(producer => (
+                producer.ProducerOrganisationId,
+                string.Join(",", producer.Materials.Select(material => $"{material.MaterialCode}:{material.Kilograms}")))));
+    }
+
+    [Fact]
+    public async Task Filtered_method_returns_each_scheme_member_with_its_own_event()
+    {
+        var (provider, _) = CreateProvider("""
+            [
+              { "submitterType": "ComplianceScheme", "submitterId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "organisationId": "22222222-2222-4222-8222-222222222222", "packagingMaterial": "PL", "packagingMaterialWeightKg": 100000 },
+              { "submitterType": "ComplianceScheme", "submitterId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "organisationId": "33333333-3333-4333-8333-333333333333", "packagingMaterial": "PL", "packagingMaterialWeightKg": 75000, "leaverCode": "03", "joinerDate": "2025-07-05T00:00:00" },
+              { "submitterType": "ComplianceScheme", "submitterId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "organisationId": "44444444-4444-4444-8444-444444444444", "packagingMaterial": "GL", "packagingMaterialWeightKg": 64000, "leaverCode": "13", "leaverDate": "2025-09-30T00:00:00" }
+            ]
+            """);
+
+        var result = await provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            new[] { "", "3 Joined 2025-07-05", "13 Left 2025-09-30" },
+            result!.Items.Select(producer => string.Join(";", producer.Events.Select(e => $"{e.Code} {e.Action} {e.Date:yyyy-MM-dd}"))));
+    }
+
+    [Fact]
+    public async Task Filtered_method_drops_a_leaver_code_whose_date_is_missing()
+    {
+        var (provider, _) = CreateProvider("""
+            [
+              { "submitterType": "ComplianceScheme", "submitterId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "organisationId": "44444444-4444-4444-8444-444444444444", "packagingMaterial": "GL", "packagingMaterialWeightKg": 64000, "leaverCode": "13" }
+            ]
+            """);
+
+        var result = await provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken);
+
+        Assert.Empty(Assert.Single(result!.Items).Events);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task Filtered_method_throws_when_the_single_organisation_route_fails(HttpStatusCode statusCode)
+    {
+        var (provider, _) = CreateProvider("upstream error", statusCode);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(statusCode, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task Filtered_method_returns_empty_items_for_a_json_null_body()
+    {
+        var (provider, _) = CreateProvider("null");
+
+        var result = await provider.GetProducerMaterialTotalsAsync(2024, Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Empty(result.Items);
+    }
+
     private sealed class StubHandler(string json, HttpStatusCode statusCode) : HttpMessageHandler
     {
         public HttpRequestMessage? LastRequest { get; private set; }
