@@ -69,7 +69,8 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// only been started (the upload page was shown) isn't one: showing that page changes nothing a producer sees.
     /// </summary>
     public SubmissionFile? LatestFile =>
-        _files.Where(file => file.SubmissionCycleId == CurrentCycle.Id && !file.IsNotSent).MaxBy(file => (file.StartedAt, file.Id));
+        _files.Where(file => file.SubmissionCycleId == CurrentCycle.Id && !file.IsNotSent && !file.WasAbandoned)
+            .MaxBy(file => (file.StartedAt, file.Id));
 
     /// <summary>The newest upload in the current cycle, sent or not.</summary>
     private SubmissionFile? NewestUpload() =>
@@ -137,11 +138,22 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     ///
     /// Once a file has been sent, no other upload can start until the uploader reports or the time limit passes
     /// (<see cref="PackagingErrors.UploadInProgress"/>).
+    ///
+    /// The caller can abandon the upload it started last, if no file has been sent for it. That is a caller that can
+    /// no longer say whether a file went to the uploader: its user was signed out when the form was sent. The upload
+    /// is Failed and a file is added in its place, so a report that still comes for the abandoned one is ignored and
+    /// can't be taken for the result of the new one. It never becomes the latest file, so a file checked earlier is
+    /// left as it was.
     /// </summary>
     /// <param name="callbackToken">
     /// The secret the uploader's callback must present for a new file. A file offered again keeps the token it has.
     /// </param>
-    public Result<SubmissionFile> StartFileUpload(ProducerUser startedBy, string callbackToken, DateTimeOffset now)
+    /// <param name="abandonedFileId">
+    /// The upload the caller abandons. Only the newest upload, and only while no file has been sent for it: anything
+    /// else is left alone.
+    /// </param>
+    public Result<SubmissionFile> StartFileUpload(
+        ProducerUser startedBy, string callbackToken, DateTimeOffset now, Guid? abandonedFileId = null)
     {
         // SAMPLE rule: EPR allows a new upload while the regulator is deciding. A team decision.
         if (Status == PackagingSubmissionStatus.SubmittedToRegulator)
@@ -163,8 +175,13 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
 
         if (newest is { IsNotSent: true })
         {
-            newest.OfferAgain(startedBy.UserId, now);
-            return newest;
+            if (newest.Id != abandonedFileId)
+            {
+                newest.OfferAgain(startedBy.UserId, now);
+                return newest;
+            }
+
+            newest.Fail();
         }
 
         var file = new SubmissionFile(CurrentCycle.Id, callbackToken, startedBy.UserId, now);

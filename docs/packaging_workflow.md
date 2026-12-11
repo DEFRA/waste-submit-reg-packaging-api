@@ -150,6 +150,15 @@ A file row that is `Uploading` is at one of two stages, told apart by `sent_at`:
   runs on a timer. A read saves nothing, but works the same answer out from `times_out_at`, so `nextStep` and the
   file's status are right from the moment the limit passes.
 - **An upload that is never sent has no time limit.** It is the form nobody used, and the next upload takes its row.
+- **A caller can abandon the upload it started, if no file was recorded as sent for it.** Step 1 takes an optional
+  `abandonedFileId`. It is for a frontend that can't say whether a file went to the uploader: the user's session
+  had ended when they sent the upload form, so the frontend never called step 4, and it sends the user back to the
+  upload page to choose the file again. If that file is the newest upload and is not sent, it is `Failed` and step 1
+  adds a new row with a new callback path, instead of offering the same row again. So a report the uploader still
+  sends for the abandoned upload is ignored (the row is no longer `Uploading`) and can't be taken for the result of
+  the upload started since. Any other file named is left alone.
+- **An abandoned upload is never the latest file.** It is the one `Failed` row with no `sent_at`. `latestFile` and
+  `nextStep` are as they were before it: a file checked earlier is still ready to submit.
 - **Step 4 names the file, and only the newest upload can be marked.** The waiting page calls it each time it asks,
   and an old waiting page can be reopened at any time. A call for a file that already has a result, or for any file
   but the newest upload, changes nothing and returns the submission. Without the file id, a page still asking about

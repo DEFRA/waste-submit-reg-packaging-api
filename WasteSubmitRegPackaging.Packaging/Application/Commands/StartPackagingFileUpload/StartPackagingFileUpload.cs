@@ -8,8 +8,13 @@ using WasteSubmitRegPackaging.SubmissionPeriods.Contracts;
 namespace WasteSubmitRegPackaging.Packaging.Application.Commands.StartPackagingFileUpload;
 
 /// <param name="SubmissionPeriod">The submission period's name, for example "July to December 2025".</param>
+/// <param name="AbandonedFileId">
+/// An upload the caller started and now abandons, because it can't say whether a file was sent for it. See
+/// <c>PackagingSubmission.StartFileUpload</c>.
+/// </param>
 internal sealed record StartPackagingFileUploadCommand(
-    ProducerUser Producer, Guid OrganisationId, Guid? ComplianceSchemeId, string SubmissionPeriod)
+    ProducerUser Producer, Guid OrganisationId, Guid? ComplianceSchemeId, string SubmissionPeriod,
+    Guid? AbandonedFileId = null)
     : ICommand<StartPackagingFileUploadResult>;
 
 /// <param name="CallbackToken">The secret that goes in the callback URL given to the uploader.</param>
@@ -61,7 +66,7 @@ internal sealed class StartPackagingFileUploadHandler(
             repository.Add(submission);
         }
 
-        var started = submission.StartFileUpload(command.Producer, NewCallbackToken(), now);
+        var started = submission.StartFileUpload(command.Producer, NewCallbackToken(), now, command.AbandonedFileId);
         if (started.IsFailure)
         {
             return started.Error == PackagingErrors.UploadInProgress

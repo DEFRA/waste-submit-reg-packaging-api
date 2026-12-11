@@ -375,6 +375,40 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     [Fact]
+    public async Task An_abandoned_upload_is_replaced_and_a_late_report_for_it_changes_nothing()
+    {
+        // The user was signed out when they sent the upload form, so the frontend can't say whether a file went to
+        // the uploader. It shows the upload page again and abandons that upload. If a file did go, the uploader
+        // still reports it: that report must not be recorded, nor taken for the result of the upload started since.
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var abandoned = await StartUploadAsync(client, producer);
+
+        var next = await StartUploadAsync(client, producer, abandonedFileId: abandoned.FileId);
+
+        Assert.NotEqual(abandoned.FileId, next.FileId);
+        Assert.NotEqual(abandoned.CallbackPath, next.CallbackPath);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await CallbackAsync(app, abandoned.CallbackPath, Stored("late.csv", "upload-a"))).StatusCode);
+        using (var afterLateReport = await Json(await client.GetAsync($"/packaging/submissions/{next.SubmissionId}", Ct)))
+        {
+            Assert.Equal("UploadFile", afterLateReport.RootElement.GetProperty("nextStep").GetString());
+            Assert.Equal(JsonValueKind.Null, afterLateReport.RootElement.GetProperty("cycle").GetProperty("latestFile").ValueKind);
+        }
+
+        await CallbackAsync(app, next.CallbackPath, Stored("chosen-again.csv", "upload-b"));
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{next.SubmissionId}", Ct));
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal(next.FileId, file.GetProperty("id").GetGuid());
+        Assert.Equal("chosen-again.csv", file.GetProperty("fileName").GetString());
+        Assert.Equal("upload-b", file.GetProperty("uploadReference").GetString());
+        Assert.Equal("SubmitToRegulator", body.RootElement.GetProperty("nextStep").GetString());
+    }
+
+    [Fact]
     public async Task Starting_an_upload_without_sending_a_file_leaves_the_checked_file_as_it_was()
     {
         // Showing the upload page starts an upload. Going back to it, or opening it and leaving, must not undo a file
@@ -519,10 +553,11 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
 
     private sealed record Upload(Guid SubmissionId, Guid FileId, string CallbackPath);
 
-    private static async Task<Upload> StartUploadAsync(HttpClient client, ProducerUser producer, Guid? complianceSchemeId = null)
+    private static async Task<Upload> StartUploadAsync(
+        HttpClient client, ProducerUser producer, Guid? complianceSchemeId = null, Guid? abandonedFileId = null)
     {
         var response = await client.PostAsJsonAsync("/packaging/submissions/file-uploads",
-            new { organisationId = producer.OrganisationId, complianceSchemeId, submissionPeriod = Period }, Ct);
+            new { organisationId = producer.OrganisationId, complianceSchemeId, submissionPeriod = Period, abandonedFileId }, Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = await Json(response);
