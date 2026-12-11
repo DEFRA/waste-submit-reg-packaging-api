@@ -359,15 +359,22 @@ tool, or send it to a team that will call the API.
 [postman/Waste Submit Reg Packaging API.postman_collection.json](postman/Waste Submit Reg Packaging API.postman_collection.json)
 covers every published endpoint: both health checks, both packaging endpoints (including the empty and 404 cases), the
 packaging submission periods endpoints (including their 400 and 404 cases), the API documentation, and (locally only)
-`GET /describe` with and without credentials. It has two folders with tests on every request.
+`GET /describe` with and without credentials. It has three folders with tests on every request.
 
 | Folder | Calls | Before you run it |
 |---|---|---|
 | **1. Local** | The service on your machine | Start Postgres and the service (see [Running locally](#running-locally)) |
 | **2. CDP dev** | The service deployed in CDP dev | Connect the AWS OpenVPN, and put a Developer API key for dev from your [CDP Portal profile](https://portal.cdp-int.defra.cloud/user-profile) in the `cdpApiKey` collection variable, in the **Current value** column |
+| **3. CDP test** | The service deployed in CDP test (read-only requests: no file uploads) | Put a Developer API key for test in `cdpTestApiKey`, and a client the service accepts in test in `cdpTestClientId` and `cdpTestClientSecret`, all in the **Current value** column. This folder signs in with its own Basic auth, not the collection's |
 
 Import the collection into Postman, then right-click a folder and choose **Run folder** to run every test. If
-`cdpApiKey` is empty, or the gateway rejects it, the dev requests say so.
+`cdpApiKey` is empty, or the gateway rejects it, the dev requests say so. A `403` means the gateway rejected the API
+key; a `401` means the service rejected the client ID and secret.
+
+The one-submitter requests use real example submitters for 2025: dev9 IDs for **1. Local** and **2. CDP dev**, and
+TST1 IDs for **3. CDP test**. They cover a direct registrant, a compliance scheme, a holding company, a joiner or
+leaver, and a scheme member asked for by its own ID (which returns nothing: a member is a producer, not a submitter).
+Each one also checks its answer matches that submitter in **All approved submissions**, so run the folder in order.
 
 You will also need to setup the Authorization with basic auth using a username and password.
 
@@ -376,6 +383,7 @@ To run them from the command line:
 ```bash
 npx newman run postman/Waste Submit Reg Packaging API.postman_collection.json --folder "1. Local"
 npx newman run postman/Waste Submit Reg Packaging API.postman_collection.json --folder "2. CDP dev" --env-var cdpApiKey=<your key>
+npx newman run postman/Waste Submit Reg Packaging API.postman_collection.json --folder "3. CDP test" --env-var cdpTestApiKey=<your key> --env-var cdpTestClientId=<client id> --env-var cdpTestClientSecret=<client secret>
 ```
 
 ## Testing

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "037a9650-4087-4097-beb0-75f367f21809",
     "name": "Waste Submit Reg Packaging API",
-    "description": "Requests for waste-submit-reg-packaging-api: aggregated packaging data for the Obligations service.\n\n**Two folders, the same requests**\n\n- **1. Local**: the service running on your machine, calling a locally-running epr-common-data-api for real data.\n- **2. CDP dev**: the service deployed in CDP dev. Needs the AWS OpenVPN and your Developer API key in `cdpApiKey`.\n\nEach folder covers the health checks, both packaging endpoints (including their edge cases) and the API documentation. Every request has tests: right-click a folder and choose **Run folder** to run them all.\n\n**Variables** (on the collection's Variables tab)\n\n- `baseUrl`: the local service.\n- `cdpBaseUrl`: the service in CDP dev, through the developer API key gateway.\n- `cdpApiKey`: your Developer API key for dev. Use the **Current value** column.\n- `year`: a packaging year with approved submissions in your environment.\n- `directRegistrantId`, `complianceSchemeId`: a direct registrant's and a compliance scheme's `submitterOrganisationId` for that year. Default to a nil GUID placeholder - run **2. Producer material totals by submitter** first and copy real IDs from its response into the **Current value** column.\n\nThe service now serves real data from epr-common-data-api (ultimately Synapse/dev9), so exact values depend on your environment - the tests check shape and invariants rather than specific numbers, except where noted.\n\nThe single-submitter endpoint's `404` for an unknown organisation is a declared but currently unreachable case: epr-common-data-api can't yet tell \"this organisation doesn't exist\" apart from \"this organisation exists but has nothing approved this year\" - both return `200` with empty `items`. See the README and SUB-410's plan doc.",
+    "description": "Requests for waste-submit-reg-packaging-api: aggregated packaging data for the Obligations service.\n\n**Three folders**\n\n- **1. Local**: the service running on your machine, calling a locally-running epr-common-data-api for real data.\n- **2. CDP dev**: the service deployed in CDP dev. Needs the AWS OpenVPN and your Developer API key in `cdpApiKey`.\n- **3. CDP test**: the read-only requests against the service deployed in CDP test. Needs your Developer API key for test in `cdpTestApiKey`, and a client the service accepts in test in `cdpTestClientId` and `cdpTestClientSecret`.\n\nEach folder covers the health checks, both packaging endpoints (including their edge cases) and the API documentation. Every request has tests: right-click a folder and choose **Run folder** to run them all.\n\n**Variables** (on the collection's Variables tab)\n\n- `baseUrl`: the local service.\n- `cdpBaseUrl`: the service in CDP dev, through the developer API key gateway.\n- `cdpApiKey`: your Developer API key for dev. Use the **Current value** column.\n- `year`: a packaging year with approved submissions in your environment.\n- `cdpTestBaseUrl`, `cdpTestApiKey`, `cdpTestClientId`, `cdpTestClientSecret`: the same for CDP test, which signs in with its own client.\n- `directRegistrantId`, `complianceSchemeId`, `holdingCompanyId`, `joinerLeaverId`, `schemeMemberId`: example submitters for 2025 on dev9, used by **1. Local** and **2. CDP dev**. The `test...Id` variables are the same for TST1, used by **3. CDP test**.\n- `localSubmitters`, `cdpDevSubmitters`, `cdpTestSubmitters`: set by each folder's **All approved submissions** request, so **3. One submitter** can check its answers match.\n\nThe service now serves real data from epr-common-data-api (ultimately Synapse/dev9), so exact values depend on your environment - the tests check shape and invariants rather than specific numbers, except where noted.\n\nThe single-submitter endpoint's `404` for an unknown organisation is a declared but currently unreachable case: epr-common-data-api can't yet tell \"this organisation doesn't exist\" apart from \"this organisation exists but has nothing approved this year\" - both return `200` with empty `items`. See the README and SUB-410's plan doc.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "49254819",
     "_collection_link": "https://go.postman.co/collection/49254819-037a9650-4087-4097-beb0-75f367f21809?source=collection_link"
@@ -115,7 +115,15 @@
                       "        pm.expect(s.producers).to.be.an('array').that.is.not.empty;",
                       "        s.producers.forEach(checkProducer);",
                       "    });",
-                      "});"
+                      "});",
+                      "// Keep the example submitters' producers, so \"3. One submitter\" can check its answers match this list.",
+                      "const exampleIds = ['complianceSchemeId', 'holdingCompanyId', 'directRegistrantId', 'joinerLeaverId'].map(n => String(pm.variables.get(n)).toLowerCase());",
+                      "const examples = {};",
+                      "body.items.forEach(s => {",
+                      "    const sid = String(s.submitterOrganisationId).toLowerCase();",
+                      "    if (exampleIds.includes(sid)) examples[sid] = (examples[sid] || []).concat(s.producers);",
+                      "});",
+                      "pm.collectionVariables.set('localSubmitters', JSON.stringify({ year: pm.variables.get('year'), producers: examples }));"
                     ]
                   }
                 }
@@ -296,11 +304,24 @@
                       "    });",
                       "};",
                       "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('directRegistrantId');",
                       "pm.test('One producer, the direct registrant itself', () => {",
                       "    pm.expect(body.items).to.have.lengthOf(1);",
-                      "    pm.expect(body.items[0].producerOrganisationId).to.eql(pm.variables.get('directRegistrantId'));",
+                      "    pm.expect(body.items[0].producerOrganisationId.toLowerCase()).to.eql(id.toLowerCase());",
                       "    checkProducer(body.items[0]);",
-                      "});"
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('localSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
                     ]
                   }
                 }
@@ -385,10 +406,25 @@
                       "    });",
                       "};",
                       "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
-                      "pm.test('At least one member, each shaped correctly', () => {",
-                      "    pm.expect(body.items.length).to.be.above(0);",
+                      "const id = pm.variables.get('complianceSchemeId');",
+                      "pm.test('More than one member, each shaped correctly', () => {",
+                      "    pm.expect(body.items.length).to.be.above(1);",
                       "    body.items.forEach(checkProducer);",
-                      "});"
+                      "});",
+                      "pm.test('The scheme itself is not one of the producers', () =>",
+                      "    pm.expect(body.items.map(p => p.producerOrganisationId.toLowerCase())).to.not.include(id.toLowerCase()));",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('localSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
                     ]
                   }
                 }
@@ -445,6 +481,177 @@
                   "body": "{\n  \"items\": [\n    {\n      \"producerOrganisationId\": \"22222222-2222-4222-8222-222222222222\",\n      \"events\": [],\n      \"materials\": [\n        {\n          \"materialCode\": \"PL\",\n          \"kilograms\": 100000\n        },\n        {\n          \"materialCode\": \"WD\",\n          \"kilograms\": 50000\n        },\n        {\n          \"materialCode\": \"AL\",\n          \"kilograms\": 25000\n        },\n        {\n          \"materialCode\": \"ST\",\n          \"kilograms\": 40000\n        },\n        {\n          \"materialCode\": \"PC\",\n          \"kilograms\": 150000\n        },\n        {\n          \"materialCode\": \"GL\",\n          \"kilograms\": 200000\n        },\n        {\n          \"materialCode\": \"FC\",\n          \"kilograms\": 30000\n        }\n      ]\n    },\n    {\n      \"producerOrganisationId\": \"33333333-3333-4333-8333-333333333333\",\n      \"events\": [\n        {\n          \"code\": 3,\n          \"action\": \"Joined\",\n          \"date\": \"2025-07-05\"\n        }\n      ],\n      \"materials\": [\n        {\n          \"materialCode\": \"PL\",\n          \"kilograms\": 75000\n        },\n        {\n          \"materialCode\": \"PC\",\n          \"kilograms\": 120000\n        }\n      ]\n    },\n    {\n      \"producerOrganisationId\": \"44444444-4444-4444-8444-444444444444\",\n      \"events\": [\n        {\n          \"code\": 13,\n          \"action\": \"Left\",\n          \"date\": \"2025-09-30\"\n        }\n      ],\n      \"materials\": [\n        {\n          \"materialCode\": \"GL\",\n          \"kilograms\": 64000\n        }\n      ]\n    },\n    {\n      \"producerOrganisationId\": \"55555555-5555-4555-8555-555555555555\",\n      \"events\": [\n        {\n          \"code\": 1,\n          \"action\": \"Joined\",\n          \"date\": \"2025-03-03\"\n        },\n        {\n          \"code\": 13,\n          \"action\": \"Left\",\n          \"date\": \"2025-07-14\"\n        },\n        {\n          \"code\": 1,\n          \"action\": \"Joined\",\n          \"date\": \"2025-10-01\"\n        }\n      ],\n      \"materials\": [\n        {\n          \"materialCode\": \"PL\",\n          \"kilograms\": 40000\n        },\n        {\n          \"materialCode\": \"GL\",\n          \"kilograms\": 22000\n        }\n      ]\n    }\n  ]\n}"
                 }
               ]
+            },
+            {
+              "name": "Holding company",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('holdingCompanyId');",
+                      "pm.test('The holding company itself and at least one subsidiary', () => {",
+                      "    pm.expect(body.items.map(p => p.producerOrganisationId.toLowerCase())).to.include(id.toLowerCase());",
+                      "    pm.expect(body.items.length).to.be.above(1);",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('localSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/packaging/{{year}}/submitter-organisation/{{holdingCompanyId}}/producer-material-totals",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{holdingCompanyId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A holding company reports for itself and its subsidiaries, so `items` holds the company and each subsidiary that reported packaging."
+              },
+              "response": []
+            },
+            {
+              "name": "Joiner or leaver",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('joinerLeaverId');",
+                      "pm.test('At least one producer has a joiner or leaver event', () => {",
+                      "    pm.expect(body.items.some(p => p.events.length > 0)).to.be.true;",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('localSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/packaging/{{year}}/submitter-organisation/{{joinerLeaverId}}/producer-material-totals",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{joinerLeaverId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A submitter with a producer that joined or left during the year. That producer carries the event in `events`."
+              },
+              "response": []
+            },
+            {
+              "name": "Scheme member, by its own ID (empty)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No producers: a scheme member is not a submitter', () => pm.expect(pm.response.json()).to.eql({ items: [] }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/packaging/{{year}}/submitter-organisation/{{schemeMemberId}}/producer-material-totals",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{schemeMemberId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A compliance scheme member asked for by its own ID. It is a producer, not a submitter, so nothing comes back: its packaging is under its scheme."
+              },
+              "response": []
             },
             {
               "name": "Unknown or no-submission organisation (empty, known gap)",
@@ -544,6 +751,39 @@
                   ]
                 },
                 "description": "The organisation ID is the GUID (the external ID), not the 6-digit reference number, so this route does not match."
+              },
+              "response": []
+            },
+            {
+              "name": "Year is not a number (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/packaging/latest/submitter-organisation/{{complianceSchemeId}}/producer-material-totals",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "latest",
+                    "submitter-organisation",
+                    "{{complianceSchemeId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "The route only matches a whole-number year."
               },
               "response": []
             }
@@ -1820,7 +2060,15 @@
                       "        pm.expect(s.producers).to.be.an('array').that.is.not.empty;",
                       "        s.producers.forEach(checkProducer);",
                       "    });",
-                      "});"
+                      "});",
+                      "// Keep the example submitters' producers, so \"3. One submitter\" can check its answers match this list.",
+                      "const exampleIds = ['complianceSchemeId', 'holdingCompanyId', 'directRegistrantId', 'joinerLeaverId'].map(n => String(pm.variables.get(n)).toLowerCase());",
+                      "const examples = {};",
+                      "body.items.forEach(s => {",
+                      "    const sid = String(s.submitterOrganisationId).toLowerCase();",
+                      "    if (exampleIds.includes(sid)) examples[sid] = (examples[sid] || []).concat(s.producers);",
+                      "});",
+                      "pm.collectionVariables.set('cdpDevSubmitters', JSON.stringify({ year: pm.variables.get('year'), producers: examples }));"
                     ]
                   }
                 }
@@ -1954,11 +2202,24 @@
                       "    });",
                       "};",
                       "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('directRegistrantId');",
                       "pm.test('One producer, the direct registrant itself', () => {",
                       "    pm.expect(body.items).to.have.lengthOf(1);",
-                      "    pm.expect(body.items[0].producerOrganisationId).to.eql(pm.variables.get('directRegistrantId'));",
+                      "    pm.expect(body.items[0].producerOrganisationId.toLowerCase()).to.eql(id.toLowerCase());",
                       "    checkProducer(body.items[0]);",
-                      "});"
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpDevSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
                     ]
                   }
                 }
@@ -2015,10 +2276,25 @@
                       "    });",
                       "};",
                       "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
-                      "pm.test('At least one member, each shaped correctly', () => {",
-                      "    pm.expect(body.items.length).to.be.above(0);",
+                      "const id = pm.variables.get('complianceSchemeId');",
+                      "pm.test('More than one member, each shaped correctly', () => {",
+                      "    pm.expect(body.items.length).to.be.above(1);",
                       "    body.items.forEach(checkProducer);",
-                      "});"
+                      "});",
+                      "pm.test('The scheme itself is not one of the producers', () =>",
+                      "    pm.expect(body.items.map(p => p.producerOrganisationId.toLowerCase())).to.not.include(id.toLowerCase()));",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpDevSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
                     ]
                   }
                 }
@@ -2045,6 +2321,192 @@
                   ]
                 },
                 "description": "A compliance scheme returns one item per member, each with its `events`: every time it joined or left during the year, oldest first. Codes are numbered as in the GOV.UK registration file guidance, and `action` is `Joined` or `Left`. Real data currently shows at most one event per producer (see the README's note on `sp_GetApprovedSubmissionsMycWithObligations_ProducerIdFix`), so exact codes and dates depend on your environment."
+              },
+              "response": []
+            },
+            {
+              "name": "Holding company",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('holdingCompanyId');",
+                      "pm.test('The holding company itself and at least one subsidiary', () => {",
+                      "    pm.expect(body.items.map(p => p.producerOrganisationId.toLowerCase())).to.include(id.toLowerCase());",
+                      "    pm.expect(body.items.length).to.be.above(1);",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpDevSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/packaging/{{year}}/submitter-organisation/{{holdingCompanyId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{holdingCompanyId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A holding company reports for itself and its subsidiaries, so `items` holds the company and each subsidiary that reported packaging."
+              },
+              "response": []
+            },
+            {
+              "name": "Joiner or leaver",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('joinerLeaverId');",
+                      "pm.test('At least one producer has a joiner or leaver event', () => {",
+                      "    pm.expect(body.items.some(p => p.events.length > 0)).to.be.true;",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpDevSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/packaging/{{year}}/submitter-organisation/{{joinerLeaverId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{joinerLeaverId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A submitter with a producer that joined or left during the year. That producer carries the event in `events`."
+              },
+              "response": []
+            },
+            {
+              "name": "Scheme member, by its own ID (empty)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No producers: a scheme member is not a submitter', () => pm.expect(pm.response.json()).to.eql({ items: [] }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/packaging/{{year}}/submitter-organisation/{{schemeMemberId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{schemeMemberId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A compliance scheme member asked for by its own ID. It is a producer, not a submitter, so nothing comes back: its packaging is under its scheme."
               },
               "response": []
             },
@@ -2161,6 +2623,44 @@
                   ]
                 },
                 "description": "The organisation ID is the GUID (the external ID), not the 6-digit reference number, so this route does not match."
+              },
+              "response": []
+            },
+            {
+              "name": "Year is not a number (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/packaging/latest/submitter-organisation/{{complianceSchemeId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "latest",
+                    "submitter-organisation",
+                    "{{complianceSchemeId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "The route only matches a whole-number year."
               },
               "response": []
             }
@@ -3414,14 +3914,1793 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if ([401, 403].includes(pm.response.code)) {",
+              "if (pm.response.code === 403) {",
               "    pm.test('The gateway accepted the API key', () => pm.expect.fail(",
-              "        'The gateway rejected cdpApiKey (' + pm.response.code + '). Check it is a dev key, or generate a new one in the CDP Portal.'));",
+              "        'The gateway rejected cdpApiKey (403). Check it is a dev key, or generate a new one in the CDP Portal.'));",
+              "}",
+              "if (pm.response.code === 401) {",
+              "    pm.test('The service accepted the client credentials', () => pm.expect.fail(",
+              "        'The service rejected the Basic auth (401). Set the collection Authorization username and password to a client the service accepts in dev.'));",
               "}"
             ]
           }
         }
       ]
+    },
+    {
+      "name": "3. CDP test",
+      "item": [
+        {
+          "name": "1. Health",
+          "item": [
+            {
+              "name": "Service is running",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Says Healthy', () => pm.expect(pm.response.text()).to.eql('Healthy'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/health",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": "The check CDP uses to decide whether the container is alive. It leaves the database out on purpose."
+              },
+              "response": []
+            },
+            {
+              "name": "Database connection",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Says Healthy', () => pm.expect(pm.response.text()).to.eql('Healthy'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/health/db",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "health",
+                    "db"
+                  ]
+                },
+                "description": "Runs `SELECT 1` against Postgres. Returns `Healthy` (200) or `Unhealthy` (503).\n\nThe first database query after a quiet spell can take a few seconds, and the gateway gives up after about 5. If this fails with a gateway timeout, send it again."
+              },
+              "response": []
+            }
+          ],
+          "description": "Is the service up, and can it reach its Postgres database?"
+        },
+        {
+          "name": "2. Producer material totals by submitter",
+          "item": [
+            {
+              "name": "All approved submissions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "pm.test('Each submission has a submitter and its producers', () => {",
+                      "    body.items.forEach(s => {",
+                      "        pm.expect(s.submitterOrganisationId).to.be.a('string');",
+                      "        pm.expect(['DirectRegistrant', 'ComplianceScheme']).to.include(s.submitterType);",
+                      "        pm.expect(s.producers).to.be.an('array').that.is.not.empty;",
+                      "        s.producers.forEach(checkProducer);",
+                      "    });",
+                      "});",
+                      "// Keep the example submitters' producers, so \"3. One submitter\" can check its answers match this list.",
+                      "const exampleIds = ['testComplianceSchemeId', 'testHoldingCompanyId', 'testDirectRegistrantId', 'testJoinerLeaverId'].map(n => String(pm.variables.get(n)).toLowerCase());",
+                      "const examples = {};",
+                      "body.items.forEach(s => {",
+                      "    const sid = String(s.submitterOrganisationId).toLowerCase();",
+                      "    if (exampleIds.includes(sid)) examples[sid] = (examples[sid] || []).concat(s.producers);",
+                      "});",
+                      "pm.collectionVariables.set('cdpTestSubmitters', JSON.stringify({ year: pm.variables.get('year'), producers: examples }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/producer-material-totals-by-submitter",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "producer-material-totals-by-submitter"
+                  ]
+                },
+                "description": "Every approved submission for `{{year}}`. Each entry is a submitter (a direct registrant or a compliance scheme) with `producers`: one block per producer, with its joiner and leaver `events` and its packaging in whole kilograms per material.\n\nSet `year` on the collection to one with approved submissions in your environment."
+              },
+              "response": []
+            },
+            {
+              "name": "Year with no data (empty)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Returns an empty items list', () => pm.expect(pm.response.json()).to.eql({ items: [] }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/2099/producer-material-totals-by-submitter",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "2099",
+                    "producer-material-totals-by-submitter"
+                  ]
+                },
+                "description": "A year with no approved submissions returns 200 with an empty `items` list."
+              },
+              "response": []
+            },
+            {
+              "name": "Year is not a number (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found (the route does not match)', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/latest/producer-material-totals-by-submitter",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "latest",
+                    "producer-material-totals-by-submitter"
+                  ]
+                },
+                "description": "The year must be a number, so this route does not match."
+              },
+              "response": []
+            }
+          ],
+          "description": "`GET /packaging/{packagingYear}/producer-material-totals-by-submitter`. Every approved submission for the year, grouped by submitter. Not paged."
+        },
+        {
+          "name": "3. One submitter",
+          "item": [
+            {
+              "name": "Direct registrant",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('testDirectRegistrantId');",
+                      "pm.test('One producer, the direct registrant itself', () => {",
+                      "    pm.expect(body.items).to.have.lengthOf(1);",
+                      "    pm.expect(body.items[0].producerOrganisationId.toLowerCase()).to.eql(id.toLowerCase());",
+                      "    checkProducer(body.items[0]);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpTestSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/{{testDirectRegistrantId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{testDirectRegistrantId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A direct registrant reports for itself, so `items` holds one producer: the registrant."
+              },
+              "response": []
+            },
+            {
+              "name": "Compliance scheme",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('testComplianceSchemeId');",
+                      "pm.test('More than one member, each shaped correctly', () => {",
+                      "    pm.expect(body.items.length).to.be.above(1);",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "pm.test('The scheme itself is not one of the producers', () =>",
+                      "    pm.expect(body.items.map(p => p.producerOrganisationId.toLowerCase())).to.not.include(id.toLowerCase()));",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpTestSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/{{testComplianceSchemeId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{testComplianceSchemeId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A compliance scheme returns one item per member, each with its `events`: every time it joined or left during the year, oldest first. Codes are numbered as in the GOV.UK registration file guidance, and `action` is `Joined` or `Left`. Real data currently shows at most one event per producer (see the README's note on `sp_GetApprovedSubmissionsMycWithObligations_ProducerIdFix`), so exact codes and dates depend on your environment."
+              },
+              "response": []
+            },
+            {
+              "name": "Holding company",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('testHoldingCompanyId');",
+                      "pm.test('The holding company itself and at least one subsidiary', () => {",
+                      "    pm.expect(body.items.map(p => p.producerOrganisationId.toLowerCase())).to.include(id.toLowerCase());",
+                      "    pm.expect(body.items.length).to.be.above(1);",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpTestSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/{{testHoldingCompanyId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{testHoldingCompanyId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A holding company reports for itself and its subsidiaries, so `items` holds the company and each subsidiary that reported packaging."
+              },
+              "response": []
+            },
+            {
+              "name": "Joiner or leaver",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "const checkProducer = (o) => {",
+                      "    pm.expect(o.producerOrganisationId).to.be.a('string');",
+                      "    pm.expect(o.events, 'events is always a list').to.be.an('array');",
+                      "    o.events.forEach(e => {",
+                      "        pm.expect(e.code).to.be.a('number');",
+                      "        pm.expect(['Joined', 'Left']).to.include(e.action);",
+                      "        pm.expect(e.date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    });",
+                      "    const dates = o.events.map(e => e.date);",
+                      "    pm.expect(dates, 'events are oldest first').to.eql([...dates].sort());",
+                      "    pm.expect(o.materials).to.be.an('array').that.is.not.empty;",
+                      "    o.materials.forEach(m => {",
+                      "        pm.expect(m.materialCode).to.match(/^[A-Z]{2}$/);",
+                      "        pm.expect(Number.isInteger(m.kilograms), 'kilograms is a whole number').to.be.true;",
+                      "    });",
+                      "};",
+                      "pm.test('Top level is items only', () => pm.expect(Object.keys(body)).to.eql(['items']));",
+                      "const id = pm.variables.get('testJoinerLeaverId');",
+                      "pm.test('At least one producer has a joiner or leaver event', () => {",
+                      "    pm.expect(body.items.some(p => p.events.length > 0)).to.be.true;",
+                      "    body.items.forEach(checkProducer);",
+                      "});",
+                      "// Compare with this submitter in \"All approved submissions\", which saves the example submitters' producers.",
+                      "// Only runs when that request has been run first in this folder, for the same year.",
+                      "const saved = JSON.parse(pm.collectionVariables.get('cdpTestSubmitters') || '{}');",
+                      "if (saved.year === pm.variables.get('year')) {",
+                      "    const norm = list => list.map(p => ({",
+                      "        id: String(p.producerOrganisationId).toLowerCase(),",
+                      "        events: p.events.map(e => `${e.code}|${e.action}|${e.date}`).sort(),",
+                      "        materials: p.materials.map(m => `${m.materialCode}|${m.kilograms}`).sort()",
+                      "    })).sort((a, b) => (a.id < b.id ? -1 : 1));",
+                      "    pm.test('Matches this submitter in \"All approved submissions\"', () =>",
+                      "        pm.expect(JSON.stringify(norm(body.items))).to.eql(JSON.stringify(norm(saved.producers[id.toLowerCase()] || []))));",
+                      "}"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/{{testJoinerLeaverId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{testJoinerLeaverId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A submitter with a producer that joined or left during the year. That producer carries the event in `events`."
+              },
+              "response": []
+            },
+            {
+              "name": "Scheme member, by its own ID (empty)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No producers: a scheme member is not a submitter', () => pm.expect(pm.response.json()).to.eql({ items: [] }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/{{testSchemeMemberId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "{{testSchemeMemberId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A compliance scheme member asked for by its own ID. It is a producer, not a submitter, so nothing comes back: its packaging is under its scheme."
+              },
+              "response": []
+            },
+            {
+              "name": "Unknown or no-submission organisation (empty, known gap)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK, not 404', () => pm.response.to.have.status(200));",
+                      "pm.test('Returns an empty items list', () => pm.expect(pm.response.json()).to.eql({ items: [] }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/99999999-9999-4999-8999-999999999999/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "99999999-9999-4999-8999-999999999999",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "The `404` response is declared but currently unreachable: epr-common-data-api can't yet tell \"this submitter doesn't exist\" apart from \"this submitter exists but has nothing approved this year\" - both return `200` with empty `items`. Flagged as an open gap in the SUB-410 plan doc. This single request now covers both an unknown organisation and a known one with no approved submission."
+              },
+              "response": []
+            },
+            {
+              "name": "Year with no data (empty)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Returns an empty items list', () => pm.expect(pm.response.json()).to.eql({ items: [] }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/2099/submitter-organisation/{{testDirectRegistrantId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "2099",
+                    "submitter-organisation",
+                    "{{testDirectRegistrantId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "A known organisation in a year with no data returns 200 with an empty `items` list."
+              },
+              "response": []
+            },
+            {
+              "name": "Organisation ID is not a GUID (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found (the route does not match)', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/{{year}}/submitter-organisation/100123/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "{{year}}",
+                    "submitter-organisation",
+                    "100123",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "The organisation ID is the GUID (the external ID), not the 6-digit reference number, so this route does not match."
+              },
+              "response": []
+            },
+            {
+              "name": "Year is not a number (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/latest/submitter-organisation/{{testComplianceSchemeId}}/producer-material-totals",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "latest",
+                    "submitter-organisation",
+                    "{{testComplianceSchemeId}}",
+                    "producer-material-totals"
+                  ]
+                },
+                "description": "The route only matches a whole-number year."
+              },
+              "response": []
+            }
+          ],
+          "description": "`GET /packaging/{packagingYear}/submitter-organisation/{submitterOrganisationId}/producer-material-totals`. The producers one submitter reported for, as `items`."
+        },
+        {
+          "name": "4. API documentation",
+          "item": [
+            {
+              "name": "OpenAPI document",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Describes both packaging endpoints', () => {",
+                      "    const paths = Object.keys(pm.response.json().paths);",
+                      "    pm.expect(paths).to.include('/packaging/{packagingYear}/producer-material-totals-by-submitter');",
+                      "    pm.expect(paths).to.include('/packaging/{packagingYear}/submitter-organisation/{submitterOrganisationId}/producer-material-totals');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/openapi/v1.json",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "openapi",
+                    "v1.json"
+                  ]
+                },
+                "description": "The machine-readable contract. Save the response to import it into Postman or another OpenAPI tool."
+              },
+              "response": []
+            },
+            {
+              "name": "Swagger UI page",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Is the Swagger UI page', () => pm.expect(pm.response.text()).to.include('swagger-ui'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/swagger/index.html",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "swagger",
+                    "index.html"
+                  ]
+                },
+                "description": "The Swagger page. Locally, open it in a browser instead. In CDP a browser cannot send the API key, so this request only proves the page is served."
+              },
+              "response": []
+            }
+          ],
+          "description": "Served wherever Swagger is turned on: locally, and in dev and test."
+        },
+        {
+          "name": "5. Submission periods",
+          "description": "`GET /submission-periods/packaging/...`: the packaging submission periods, from the `period_*` tables the Liquibase changelog seeds.\n\nEvery request needs the collection's basic auth: a client with the `read` scope. A success may be cached privately for 5 minutes.\n\nWhich periods a submitter can see depends on today's date in UK time, so the tests use periods that are always visible (2025 and earlier) and check shape and ordering otherwise. The API's own tests (`SubmissionPeriodsEndpointsTest`, `SubmissionPeriodsDatabaseTest`) cover the date rules with a fixed clock.",
+          "item": [
+            {
+              "name": "Packaging: every submission period",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json().items;",
+                      "const checkDataPeriod = (d) => {",
+                      "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
+                      "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
+                      "    pm.expect(d.description).to.be.a('string').that.is.not.empty;",
+                      "    pm.expect(d.startDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.endDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
+                      "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
+                      "};",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
+                      "pm.test('The first period is January to June 2023', () => {",
+                      "    pm.expect(body[0].name).to.eql('January to June 2023');",
+                      "    pm.expect(body[0].year).to.eql(2023);",
+                      "    pm.expect(body[0].registrationYear).to.eql(2024);",
+                      "});",
+                      "pm.test('Each period has its dates and at least one data period', () => {",
+                      "    body.forEach(p => {",
+                      "        pm.expect(Object.keys(p)).to.have.members(['name', 'year', 'openingDate', 'visibleFromDate', 'deadlineDate', 'registrationYear', 'dataPeriods']);",
+                      "        pm.expect(p.registrationYear, 'registrationYear is year + 1').to.eql(p.year + 1);",
+                      "        [p.openingDate, p.visibleFromDate, p.deadlineDate].forEach(d => pm.expect(d).to.match(ukTime));",
+                      "        pm.expect(new Date(p.visibleFromDate) <= new Date(p.openingDate), 'visible no later than it opens').to.be.true;",
+                      "        pm.expect(new Date(p.openingDate) < new Date(p.deadlineDate), 'opens before its deadline').to.be.true;",
+                      "        pm.expect(p.dataPeriods).to.be.an('array').that.is.not.empty;",
+                      "        p.dataPeriods.forEach(checkDataPeriod);",
+                      "    });",
+                      "});",
+                      "pm.test('Oldest first', () => {",
+                      "    const opening = body.map(p => Date.parse(p.openingDate));",
+                      "    pm.expect(opening).to.eql([...opening].sort((a, b) => a - b));",
+                      "});",
+                      "pm.test('May be cached privately for 5 minutes', () => {",
+                      "    const cacheControl = pm.response.headers.get('Cache-Control') || '';",
+                      "    pm.expect(cacheControl).to.include('private');",
+                      "    pm.expect(cacheControl).to.include('max-age=300');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging"
+                  ]
+                },
+                "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time and carry the UK offset (+00:00 in winter, +01:00 in summer). The list is in `items`."
+              },
+              "response": [
+                {
+                  "name": "200: the first period",
+                  "originalRequest": {
+                    "method": "GET",
+                    "header": [
+                      {
+                        "key": "x-api-key",
+                        "value": "{{cdpTestApiKey}}"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging",
+                      "host": [
+                        "{{cdpTestBaseUrl}}"
+                      ],
+                      "path": [
+                        "submission-periods",
+                        "packaging"
+                      ]
+                    },
+                    "description": "Every packaging submission period, oldest first, each with the data periods it accepts. For services: it replaces the SubmissionPeriods config in the packaging frontend and the POM validation function. Times are UK time and carry the UK offset (+00:00 in winter, +01:00 in summer). The list is in `items`."
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json; charset=utf-8"
+                    }
+                  ],
+                  "cookie": [],
+                  "body": "{\n  \"items\": [\n    {\n      \"name\": \"January to June 2023\",\n      \"year\": 2023,\n      \"openingDate\": \"2023-07-01T00:00:00+01:00\",\n      \"visibleFromDate\": \"2023-07-01T00:00:00+01:00\",\n      \"deadlineDate\": \"2023-10-01T23:59:00+01:00\",\n      \"registrationYear\": 2024,\n      \"dataPeriods\": [\n        {\n          \"code\": \"2023-P1\",\n          \"shortCode\": \"P1\",\n          \"description\": \"January to June 2023\",\n          \"startDate\": \"2023-01-01\",\n          \"endDate\": \"2023-06-30\",\n          \"producerSize\": \"Large\"\n        },\n        {\n          \"code\": \"2023-P2\",\n          \"shortCode\": \"P2\",\n          \"description\": \"March to June 2023\",\n          \"startDate\": \"2023-03-01\",\n          \"endDate\": \"2023-06-30\",\n          \"producerSize\": \"Large\"\n        }\n      ]\n    }\n  ]\n}"
+                }
+              ]
+            },
+            {
+              "name": "Packaging: one data period code",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json().items;",
+                      "pm.test('Just July to December 2025', () => pm.expect(body.map(p => p.name)).to.eql(['July to December 2025']));",
+                      "pm.test('Holding just 2025-P0, for small producers', () => {",
+                      "    pm.expect(body[0].dataPeriods.map(d => d.code)).to.eql(['2025-P0']);",
+                      "    pm.expect(body[0].dataPeriods[0].producerSize).to.eql('Small');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging?periodCode=2025-P0",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging"
+                  ],
+                  "query": [
+                    {
+                      "key": "periodCode",
+                      "value": "2025-P0"
+                    }
+                  ]
+                },
+                "description": "With `periodCode`, only the submission period that data period is submitted in, holding just that data period. 2025-P0 (January to December 2025) is submitted in July to December 2025."
+              },
+              "response": []
+            },
+            {
+              "name": "Packaging: unknown data period code (empty)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('An empty list', () => pm.expect(pm.response.json().items).to.eql([]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging?periodCode=2099-P0",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging"
+                  ],
+                  "query": [
+                    {
+                      "key": "periodCode",
+                      "value": "2099-P0"
+                    }
+                  ]
+                },
+                "description": "A code no submission period accepts gives empty `items`, not a 404."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: compliance scheme",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json().items;",
+                      "const checkDataPeriod = (d) => {",
+                      "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
+                      "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
+                      "    pm.expect(d.description).to.be.a('string').that.is.not.empty;",
+                      "    pm.expect(d.startDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.endDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
+                      "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
+                      "};",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
+                      "const checkTile = (t) => {",
+                      "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
+                      "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
+                      "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
+                      "    pm.expect(t.isOpen).to.be.a('boolean');",
+                      "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
+                      "    t.dataPeriods.forEach(checkDataPeriod);",
+                      "};",
+                      "pm.test('Every tile has its dates and data periods', () => body.forEach(checkTile));",
+                      "pm.test('Newest year first', () => {",
+                      "    const years = body.map(t => t.year);",
+                      "    pm.expect(years).to.eql([...years].sort((a, b) => b - a));",
+                      "});",
+                      "pm.test('Periods already open are listed, and open', () => {",
+                      "    const past = body.find(t => t.name === 'July to December 2025');",
+                      "    pm.expect(past, 'July to December 2025').to.exist;",
+                      "    pm.expect(past.isOpen).to.be.true;",
+                      "});",
+                      "pm.test('Large and small data periods both appear', () => {",
+                      "    const sizes = new Set(body.flatMap(t => t.dataPeriods.map(d => d.producerSize)));",
+                      "    pm.expect([...sizes]).to.have.members(['Large', 'Small']);",
+                      "});",
+                      "pm.test('May be cached privately for 5 minutes', () => {",
+                      "    const cacheControl = pm.response.headers.get('Cache-Control') || '';",
+                      "    pm.expect(cacheControl).to.include('private');",
+                      "    pm.expect(cacheControl).to.include('max-age=300');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "ComplianceScheme"
+                    }
+                  ]
+                },
+                "description": "The periods a compliance scheme can see now, as tiles in `items`, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
+              },
+              "response": [
+                {
+                  "name": "200: one tile",
+                  "originalRequest": {
+                    "method": "GET",
+                    "header": [
+                      {
+                        "key": "x-api-key",
+                        "value": "{{cdpTestApiKey}}"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme",
+                      "host": [
+                        "{{cdpTestBaseUrl}}"
+                      ],
+                      "path": [
+                        "submission-periods",
+                        "packaging-tiles"
+                      ],
+                      "query": [
+                        {
+                          "key": "submitterType",
+                          "value": "ComplianceScheme"
+                        }
+                      ]
+                    },
+                    "description": "The periods a compliance scheme can see now, as tiles in `items`, newest year first. A compliance scheme reports for large and small members, so it gets every data period. What is visible depends on today's date (UK time), so the tests check the shape and the periods that are always visible."
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json; charset=utf-8"
+                    }
+                  ],
+                  "cookie": [],
+                  "body": "{\n  \"items\": [\n    {\n      \"name\": \"July to December 2025\",\n      \"year\": 2025,\n      \"openingDate\": \"2026-01-01T00:00:00+00:00\",\n      \"deadlineDate\": \"2026-04-01T23:59:00+01:00\",\n      \"isOpen\": true,\n      \"dataPeriods\": [\n        {\n          \"code\": \"2025-P0\",\n          \"shortCode\": \"P0\",\n          \"description\": \"January to December 2025\",\n          \"startDate\": \"2025-01-01\",\n          \"endDate\": \"2025-12-31\",\n          \"producerSize\": \"Small\"\n        },\n        {\n          \"code\": \"2025-H2\",\n          \"shortCode\": \"H2\",\n          \"description\": \"July to December 2025\",\n          \"startDate\": \"2025-07-01\",\n          \"endDate\": \"2025-12-31\",\n          \"producerSize\": \"Large\"\n        }\n      ]\n    }\n  ]\n}"
+                }
+              ]
+            },
+            {
+              "name": "Tiles: small direct producer",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json().items;",
+                      "const checkDataPeriod = (d) => {",
+                      "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
+                      "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
+                      "    pm.expect(d.description).to.be.a('string').that.is.not.empty;",
+                      "    pm.expect(d.startDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.endDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
+                      "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
+                      "};",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
+                      "const checkTile = (t) => {",
+                      "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
+                      "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
+                      "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
+                      "    pm.expect(t.isOpen).to.be.a('boolean');",
+                      "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
+                      "    t.dataPeriods.forEach(checkDataPeriod);",
+                      "};",
+                      "pm.test('Every tile has its dates and data periods', () => body.forEach(checkTile));",
+                      "pm.test('Only small-producer (P0) data periods', () => {",
+                      "    body.forEach(t => t.dataPeriods.forEach(d => {",
+                      "        pm.expect(d.producerSize).to.eql('Small');",
+                      "        pm.expect(d.shortCode).to.eql('P0');",
+                      "    }));",
+                      "});",
+                      "pm.test('Includes July to December 2025 and 2024, newest first', () => {",
+                      "    const names = body.map(t => t.name);",
+                      "    pm.expect(names).to.include.members(['July to December 2025', 'July to December 2024']);",
+                      "    pm.expect(names.indexOf('July to December 2025')).to.be.below(names.indexOf('July to December 2024'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "DirectProducer"
+                    },
+                    {
+                      "key": "producerSize",
+                      "value": "Small"
+                    }
+                  ]
+                },
+                "description": "A direct producer of known size gets only the data periods for that size: a small producer reports P0 only, so it sees just the periods that accept a P0."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: direct producer of unknown size",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json().items;",
+                      "const checkDataPeriod = (d) => {",
+                      "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
+                      "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
+                      "    pm.expect(d.description).to.be.a('string').that.is.not.empty;",
+                      "    pm.expect(d.startDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.endDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
+                      "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
+                      "};",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
+                      "const checkTile = (t) => {",
+                      "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
+                      "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
+                      "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
+                      "    pm.expect(t.isOpen).to.be.a('boolean');",
+                      "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
+                      "    t.dataPeriods.forEach(checkDataPeriod);",
+                      "};",
+                      "pm.test('Every tile has its dates and data periods', () => body.forEach(checkTile));",
+                      "pm.test('Large and small data periods both appear', () => {",
+                      "    const sizes = new Set(body.flatMap(t => t.dataPeriods.map(d => d.producerSize)));",
+                      "    pm.expect([...sizes]).to.have.members(['Large', 'Small']);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "DirectProducer"
+                    }
+                  ]
+                },
+                "description": "Without `producerSize`, a direct producer sees what a compliance scheme sees: every data period."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: no submitter type (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "const problem = pm.response.json();",
+                      "pm.test('The problem names SubmitterType', () => pm.expect(problem.errors).to.have.property('SubmitterType'));",
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is validation-error', () => pm.expect(problem.errorCode).to.eql('validation-error'));",
+                      "pm.test('fieldErrors says submitterType is missing', () => pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'missing' }]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ]
+                },
+                "description": "`submitterType` is required."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: unknown submitter type (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('The errorCode is invalid-request', () => pm.expect(pm.response.json().errorCode).to.eql('invalid-request'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=Regulator",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "Regulator"
+                    }
+                  ]
+                },
+                "description": "`submitterType` must be `DirectProducer` or `ComplianceScheme`."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: submitter type as a number (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('fieldErrors says submitterType is invalid', () => {",
+                      "    const problem = pm.response.json();",
+                      "    pm.expect(problem.errorCode).to.eql('validation-error');",
+                      "    pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'invalid' }]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=7",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "7"
+                    }
+                  ]
+                },
+                "description": "A number binds to the enum, so the API checks it against the enum's values."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: unknown producer size (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('fieldErrors says producerSize is invalid', () => {",
+                      "    const problem = pm.response.json();",
+                      "    pm.expect(problem.errorCode).to.eql('validation-error');",
+                      "    pm.expect(problem.fieldErrors).to.eql([{ name: 'producerSize', errorCode: 'invalid' }]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=7",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "DirectProducer"
+                    },
+                    {
+                      "key": "producerSize",
+                      "value": "7"
+                    }
+                  ]
+                },
+                "description": "`producerSize` must be `Large` or `Small`."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles: producer size for a compliance scheme (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "const problem = pm.response.json();",
+                      "pm.test('It is a problem details response', () => pm.expect(problem.status).to.eql(400));",
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is the business rule', () => pm.expect(problem.errorCode).to.eql('submission_periods.producer_size_not_for_compliance_schemes'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme&producerSize=Large",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "ComplianceScheme"
+                    },
+                    {
+                      "key": "producerSize",
+                      "value": "Large"
+                    }
+                  ]
+                },
+                "description": "A producer size only applies to a direct producer: a compliance scheme reports for large and small members."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles by name: compliance scheme",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const items = pm.response.json().items;",
+                      "const tile = items[0];",
+                      "const checkDataPeriod = (d) => {",
+                      "    pm.expect(d.code).to.match(/^\\d{4}-(H1|H2|P\\d)$/);",
+                      "    pm.expect(d.code.endsWith('-' + d.shortCode), 'code ends with shortCode').to.be.true;",
+                      "    pm.expect(d.description).to.be.a('string').that.is.not.empty;",
+                      "    pm.expect(d.startDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.endDate).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);",
+                      "    pm.expect(d.startDate <= d.endDate, 'startDate is not after endDate').to.be.true;",
+                      "    pm.expect(['Large', 'Small']).to.include(d.producerSize);",
+                      "};",
+                      "const ukTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+0[01]:00$/; // UK time with its offset",
+                      "const checkTile = (t) => {",
+                      "    pm.expect(Object.keys(t)).to.have.members(['name', 'year', 'openingDate', 'deadlineDate', 'isOpen', 'dataPeriods']);",
+                      "    pm.expect(t.name).to.be.a('string').and.match(/\\d{4}$/);",
+                      "    pm.expect(Number.isInteger(t.year), 'year is a whole number').to.be.true;",
+                      "    pm.expect(t.openingDate).to.match(ukTime);",
+                      "    pm.expect(t.deadlineDate).to.match(ukTime);",
+                      "    pm.expect(t.isOpen).to.be.a('boolean');",
+                      "    pm.expect(t.dataPeriods, 'at least one data period').to.be.an('array').that.is.not.empty;",
+                      "    t.dataPeriods.forEach(checkDataPeriod);",
+                      "};",
+                      "pm.test('One item', () => {",
+                      "    pm.expect(items).to.have.lengthOf(1);",
+                      "    checkTile(tile);",
+                      "});",
+                      "pm.test('July to December 2025, open since 1 January 2026', () => {",
+                      "    pm.expect(tile.name).to.eql('July to December 2025');",
+                      "    pm.expect(tile.openingDate).to.eql('2026-01-01T00:00:00+00:00');",
+                      "    pm.expect(tile.isOpen).to.be.true;",
+                      "});",
+                      "pm.test('Both its data periods: P0 and H2', () => pm.expect(tile.dataPeriods.map(d => d.shortCode)).to.eql(['P0', 'H2']));",
+                      "pm.test('May be cached privately for 5 minutes', () => {",
+                      "    const cacheControl = pm.response.headers.get('Cache-Control') || '';",
+                      "    pm.expect(cacheControl).to.include('private');",
+                      "    pm.expect(cacheControl).to.include('max-age=300');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=ComplianceScheme&name=July%20to%20December%202025",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "ComplianceScheme"
+                    },
+                    {
+                      "key": "name",
+                      "value": "July to December 2025"
+                    }
+                  ]
+                },
+                "description": "One period as a submitter sees it, for the pages after a tile is chosen: the tiles list filtered by `name`, the submission period's name. It returns one item. Postman encodes the spaces."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles by name: no data periods for this submitter (no items)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No items', () => pm.expect(pm.response.json().items).to.eql([]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&producerSize=Small&name=January%20to%20June%202025",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "DirectProducer"
+                    },
+                    {
+                      "key": "producerSize",
+                      "value": "Small"
+                    },
+                    {
+                      "key": "name",
+                      "value": "January to June 2025"
+                    }
+                  ]
+                },
+                "description": "January to June 2025 only accepts H1, a large-producer data period, so a small producer can't see it: no items, not a 404."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles by name: unknown period (no items)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('No items', () => pm.expect(pm.response.json().items).to.eql([]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?submitterType=DirectProducer&name=January%20to%20June%202099",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "submitterType",
+                      "value": "DirectProducer"
+                    },
+                    {
+                      "key": "name",
+                      "value": "January to June 2099"
+                    }
+                  ]
+                },
+                "description": "A period that doesn't exist, or isn't visible yet, gives no items. The API's own tests also check a period that isn't visible yet, with a fixed clock."
+              },
+              "response": []
+            },
+            {
+              "name": "Tiles by name: no submitter type (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "const problem = pm.response.json();",
+                      "pm.test('The problem names SubmitterType', () => pm.expect(problem.errors).to.have.property('SubmitterType'));",
+                      "pm.test('An error is not cached', () => pm.expect(pm.response.headers.get('Cache-Control') || '').to.not.include('max-age'));",
+                      "pm.test('The errorCode is validation-error', () => pm.expect(problem.errorCode).to.eql('validation-error'));",
+                      "pm.test('fieldErrors says submitterType is missing', () => pm.expect(problem.fieldErrors).to.eql([{ name: 'submitterType', errorCode: 'missing' }]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/submission-periods/packaging-tiles?name=July%20to%20December%202025",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "submission-periods",
+                    "packaging-tiles"
+                  ],
+                  "query": [
+                    {
+                      "key": "name",
+                      "value": "July to December 2025"
+                    }
+                  ]
+                },
+                "description": "`submitterType` is required here too."
+              },
+              "response": []
+            }
+          ]
+        }
+      ],
+      "description": "The read-only requests against the service deployed in CDP test, which calls the TST1 Common Data API.\n\n**Before you start**\n\n1. Connect the AWS OpenVPN.\n2. Get a Developer API key for **test** from your profile in the CDP Portal: https://portal.cdp-int.defra.cloud/user-profile\n3. Paste it into the `cdpTestApiKey` collection variable, and a client the service accepts in test into `cdpTestClientId` and `cdpTestClientSecret`, all in the **Current value** column so they stay on your machine.\n\nThis folder signs in with its own Basic auth, built from `cdpTestClientId` and `cdpTestClientSecret`, so it does not use the collection's Authorization. The example IDs are real TST1 submitters for 2025 (`test...Id` variables). Then right-click this folder and choose **Run folder**: \"All approved submissions\" runs before \"3. One submitter\", which checks each answer against it.\n\nThe packaging file upload requests are left out, so a folder run never creates submissions in test.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('cdpTestApiKey')) {",
+              "    throw new Error('Set the cdpTestApiKey collection variable to your CDP Developer API key for test first (CDP Portal, your profile).');",
+              "}",
+              "if (!pm.variables.get('cdpTestClientId') || !pm.variables.get('cdpTestClientSecret')) {",
+              "    throw new Error('Set the cdpTestClientId and cdpTestClientSecret collection variables to a client the service accepts in test.');",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 403) {",
+              "    pm.test('The gateway accepted the API key', () => pm.expect.fail(",
+              "        'The gateway rejected cdpTestApiKey (403). Check it is a test key, or generate a new one in the CDP Portal.'));",
+              "}",
+              "if (pm.response.code === 401) {",
+              "    pm.test('The service accepted the client credentials', () => pm.expect.fail(",
+              "        'The service rejected the Basic auth (401). Check cdpTestClientId and cdpTestClientSecret are a client the service accepts in test.'));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "auth": {
+        "type": "basic",
+        "basic": [
+          {
+            "key": "username",
+            "value": "{{cdpTestClientId}}",
+            "type": "string"
+          },
+          {
+            "key": "password",
+            "value": "{{cdpTestClientSecret}}",
+            "type": "string"
+          }
+        ]
+      }
     }
   ],
   "auth": {
@@ -3453,16 +5732,66 @@
       "value": ""
     },
     {
+      "key": "cdpTestBaseUrl",
+      "value": "https://ephemeral-protected.api.test.cdp-int.defra.cloud/waste-submit-reg-packaging-api"
+    },
+    {
+      "key": "cdpTestApiKey",
+      "value": "",
+      "type": "secret"
+    },
+    {
+      "key": "cdpTestClientId",
+      "value": ""
+    },
+    {
+      "key": "cdpTestClientSecret",
+      "value": "",
+      "type": "secret"
+    },
+    {
       "key": "year",
-      "value": "2024"
+      "value": "2025"
     },
     {
       "key": "directRegistrantId",
-      "value": "00000000-0000-0000-0000-000000000000"
+      "value": "1e62e8a8-9818-4680-b229-89ecb721e997"
     },
     {
       "key": "complianceSchemeId",
-      "value": "00000000-0000-0000-0000-000000000000"
+      "value": "b9e6fe13-e2cc-4bdb-aa41-e2059ca1bac2"
+    },
+    {
+      "key": "holdingCompanyId",
+      "value": "223d0ce7-f366-4f7e-992b-5a9a00e01a50"
+    },
+    {
+      "key": "joinerLeaverId",
+      "value": "9837abc5-87d5-483f-aef7-946325cc8587"
+    },
+    {
+      "key": "schemeMemberId",
+      "value": "abeb6bad-7e78-4bac-a99f-a41bca251eba"
+    },
+    {
+      "key": "testDirectRegistrantId",
+      "value": "016380dc-aa9d-4ca8-a6b2-26106cc45722"
+    },
+    {
+      "key": "testComplianceSchemeId",
+      "value": "f086c0dc-8e1e-465b-b1e4-28c1c7178927"
+    },
+    {
+      "key": "testHoldingCompanyId",
+      "value": "75f90c83-c11d-4f49-905d-0dfc754404e5"
+    },
+    {
+      "key": "testJoinerLeaverId",
+      "value": "affb3e5e-8bea-44a4-a855-cf4ac16a031e"
+    },
+    {
+      "key": "testSchemeMemberId",
+      "value": "a7624e97-c8ec-4016-9499-b4c852099d8d"
     },
     {
       "key": "producerUserId",
@@ -3478,6 +5807,18 @@
     },
     {
       "key": "packagingCallbackPath",
+      "value": ""
+    },
+    {
+      "key": "localSubmitters",
+      "value": ""
+    },
+    {
+      "key": "cdpDevSubmitters",
+      "value": ""
+    },
+    {
+      "key": "cdpTestSubmitters",
       "value": ""
     }
   ]
