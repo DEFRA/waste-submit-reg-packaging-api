@@ -361,6 +361,9 @@ covers every published endpoint: both health checks, both packaging endpoints (i
 packaging submission periods endpoints (including their 400 and 404 cases), the API documentation, and (locally only)
 `GET /describe` with and without credentials. It has three folders with tests on every request.
 
+No pipeline runs the collection. Its producer material totals cases also run in waste-submit-journey-tests' API checks,
+against dev and test, so add any new case for those endpoints there too.
+
 | Folder | Calls | Before you run it |
 |---|---|---|
 | **1. Local** | The service on your machine | Start Postgres and the service (see [Running locally](#running-locally)) |
