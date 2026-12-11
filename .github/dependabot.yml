@@ -53,6 +53,20 @@ updates:
     allow:
       - dependency-type: direct
 
+    # These follow the .NET runtime: a new major version (11) is for .NET 11, a deliberate upgrade with the base images
+    # below. Microsoft.Extensions.ApiDescription.Server 11, for one, has no build tool for .NET 10.
+    ignore:
+      - dependency-name: 'Microsoft.AspNetCore.*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'Microsoft.Extensions.ApiDescription.Server'
+        update-types: ['version-update:semver-major']
+      # Verify versions released after 1 September 2026 (32.0.1 and later) come under its Open Source Maintenance
+      # Fee, which applies to government agencies. From 33 the build fails without a declared sponsorship or
+      # exemption (SponsorCheck SC021). 31.28.0 is the last version under MIT alone. Whether to pay is a team decision,
+      # not a dependency update (SUB-480): https://github.com/VerifyTests/Verify/blob/main/docs/maintenance-fee.md
+      - dependency-name: 'Verify.*'
+        versions: ['>=32']
+
   # Update the .NET base images. A new .NET major version is a deliberate upgrade, not a
   # Dependabot PR. The images use the 10.0 tag, which only changes with the major version, so
   # this rarely proposes anything: it's here for when the tags are pinned more closely.
