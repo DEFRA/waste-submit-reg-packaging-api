@@ -33,6 +33,32 @@ public class EndpointConventionsTest
         Assert.Equal(s_anonymousRoutes.Order(), unsecured);
     }
 
+    // POSTs that change nothing, so the read scope is enough: the fee is worked out from several inputs.
+    private static readonly string[] s_readOnlyPostRoutes =
+    [
+        "/fees/packaging-resubmission"
+    ];
+
+    private static readonly string[] s_changingMethods = ["POST", "PUT", "PATCH", "DELETE"];
+
+    [Fact]
+    public async Task Every_endpoint_that_changes_data_requires_the_write_policy()
+    {
+        // A client with only the read scope must not change anything. The anonymous routes are left out: the first
+        // test checks those.
+        await using var factory = new AclTestFactory();
+        var changing = Endpoints(factory)
+            .Where(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null)
+            .Where(endpoint => endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods
+                .Any(method => s_changingMethods.Contains(method, StringComparer.OrdinalIgnoreCase)) == true)
+            .ToList();
+
+        var withoutWrite = changing.Where(endpoint => !RequiresWrite(endpoint)).Select(Route).Order();
+
+        Assert.NotEmpty(changing);
+        Assert.Equal(s_readOnlyPostRoutes.Order(), withoutWrite);
+    }
+
     [Fact]
     public async Task The_health_endpoints_are_explicitly_anonymous_and_have_no_authorization_requirement()
     {
@@ -63,6 +89,9 @@ public class EndpointConventionsTest
         endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null
         && endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
             .Any(authorize => authorize.Policy is PolicyNames.Read or PolicyNames.Write);
+
+    private static bool RequiresWrite(RouteEndpoint endpoint) =>
+        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(authorize => authorize.Policy is PolicyNames.Write);
 
     private static List<RouteEndpoint> Endpoints(AclTestFactory factory) =>
         factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
