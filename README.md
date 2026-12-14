@@ -76,13 +76,19 @@ packaging endpoints return a `500`.
    docker compose up -d postgres
    ```
 
-2. Run the service:
+2. Create the tables. This applies `changelog/` and then exits:
+
+   ```bash
+   docker compose up liquibase
+   ```
+
+3. Run the service:
 
    ```bash
    dotnet run --project WasteSubmitRegPackagingApi
    ```
 
-3. Check it is working:
+4. Check it is working:
 
    - http://localhost:8085/health should say `Healthy`
    - http://localhost:8085/health/db should say `Healthy` (it says `Unhealthy` if Postgres is not running)
@@ -157,6 +163,26 @@ CDP's guide is [Relational Databases on CDP](https://portal.cdp-int.defra.cloud/
 applies `changelog/` as the DDL user. It needs no password. `appsettings.Development.json` points the service at it, as
 the DML-only user. `compose/postgres/init.sql` creates both users, but only on an empty volume: run
 `docker compose down -v` once if you started Postgres before this change.
+
+- **After pulling new changesets:** run `docker compose up liquibase` again.
+- **Looking at the data.** Connect a database tool to `localhost:5432`, database `waste_submit_reg_packaging_api`,
+  user `postgres`, no password. Or list the tables with:
+
+  ```bash
+  docker compose exec postgres psql -U postgres -d waste_submit_reg_packaging_api -c "\dt"
+  ```
+
+- **Starting again with an empty database:**
+
+  ```bash
+  docker compose down -v
+  docker compose up -d postgres
+  docker compose up liquibase
+  ```
+
+  Do this too if Liquibase stops with a checksum error: a changeset you had already applied was edited on a branch
+  before it was merged.
+- **Port 5432 must be free.** A Postgres installed on your machine will clash with the container.
 
 ### Postgres in CDP
 
