@@ -120,8 +120,11 @@ A service test is one of two kinds, and its class name says which:
 - Start the host with `AclTestFactory(PostgresSettings.For(database.ConnectionDetails))`.
 
 Not in this repo. Both suites cover published endpoints only, and publishing an endpoint means adding it to both:
-- **waste-submit-journey-tests:** does a deployed environment work? One 200 with the expected shape per endpoint, one
-  401, and one unpublished endpoint that is a 404. No business rules, and no assertions on specific data.
+- **waste-submit-journey-tests:** does a deployed environment work? One 200 with the expected shape per endpoint, the
+  401 for missing or bad credentials, and one unpublished endpoint that is a 404. No business rules. The exception is
+  producer material totals: no pipeline runs the Postman collection, so the journey tests cover every one of its cases
+  for those endpoints (each kind of submitter, the empty answers and the route 404s). A case added to the collection
+  for them goes there too.
 - **waste-submit-performance-tests:** is an endpoint fast enough in perf-test? Status and shape checks only.
 
 ## Not decided yet: don't build on these without asking
