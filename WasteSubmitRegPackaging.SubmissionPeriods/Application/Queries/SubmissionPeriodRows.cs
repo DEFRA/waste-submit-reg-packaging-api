@@ -39,6 +39,7 @@ internal sealed class PackagingSubmissionPeriodRow
         return new DateTimeOffset(unspecified, s_ukTime.GetUtcOffset(unspecified));
     }
 
+    public int Id { get; init; }
     public string Name { get; init; } = "";
     public int Year { get; init; }
     public DateTime VisibleFromDate { get; init; }
@@ -47,39 +48,39 @@ internal sealed class PackagingSubmissionPeriodRow
     public int RegistrationYear { get; init; }
 
     /// <summary>
-    /// Pairs submission periods with their data periods, keeping the order of both. A submission period with no data
-    /// periods in <paramref name="dataPeriods"/> is left out.
+    /// Pairs submission periods with their data collection periods, keeping the order of both. A submission period
+    /// with no data collection periods in <paramref name="dataCollectionPeriods"/> is left out.
     /// </summary>
     public static IReadOnlyList<PackagingSubmissionPeriod> ToSubmissionPeriods(
-        IEnumerable<PackagingSubmissionPeriodRow> periods, IEnumerable<PackagingDataPeriodRow> dataPeriods)
+        IEnumerable<PackagingSubmissionPeriodRow> periods, IEnumerable<PackagingDataCollectionPeriodRow> dataCollectionPeriods)
     {
-        var bySubmissionPeriod = dataPeriods.ToLookup(d => d.SubmissionPeriod);
+        var bySubmissionPeriod = dataCollectionPeriods.ToLookup(d => d.SubmissionPeriodId);
 
         return periods
-            .Where(p => bySubmissionPeriod.Contains(p.Name))
+            .Where(p => bySubmissionPeriod.Contains(p.Id))
             .Select(p => new PackagingSubmissionPeriod(
-                p.Name, p.Year, InUkTime(p.OpeningDate), InUkTime(p.VisibleFromDate), InUkTime(p.DeadlineDate),
+                p.Id, p.Name, p.Year, InUkTime(p.OpeningDate), InUkTime(p.VisibleFromDate), InUkTime(p.DeadlineDate),
                 p.RegistrationYear,
-                bySubmissionPeriod[p.Name].Select(d => d.ToDataPeriod()).ToList()))
+                bySubmissionPeriod[p.Id].Select(d => d.ToDataCollectionPeriod()).ToList()))
             .ToList();
     }
 }
 
 /// <summary>
-/// A row of <c>period_packaging_data_period</c>: what the data covers and who reports it, and the submission period
+/// A row of <c>period_packaging_data_collection_period</c>: what the data covers and who reports it, and the submission period
 /// that accepts it.
 /// </summary>
-internal sealed class PackagingDataPeriodRow
+internal sealed class PackagingDataCollectionPeriodRow
 {
     public string Code { get; init; } = "";
     public string Description { get; init; } = "";
     public DateOnly StartDate { get; init; }
     public DateOnly EndDate { get; init; }
     public string ProducerSize { get; init; } = "";
-    public string SubmissionPeriod { get; init; } = "";
+    public int SubmissionPeriodId { get; init; }
 
     /// <summary>The short code is the part after the year: 2026-H1 is H1.</summary>
-    public PackagingDataPeriod ToDataPeriod() => new(
+    public PackagingDataCollectionPeriod ToDataCollectionPeriod() => new(
         Code,
         Code[(Code.IndexOf('-') + 1)..],
         Description,

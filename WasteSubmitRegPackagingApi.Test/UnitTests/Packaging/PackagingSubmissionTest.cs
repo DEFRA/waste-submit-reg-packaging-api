@@ -475,11 +475,50 @@ public class PackagingSubmissionTest
         Assert.Equal("PAY-2", resubmission.CurrentCycle.PaymentReference);
     }
 
+    [Fact]
+    public void A_file_can_be_submitted_without_a_name_on_the_declaration()
+    {
+        var submission = Started(out var file);
+        Validated(submission, file, PackagingFileCheck.Passed);
+
+        Assert.True(submission.SubmitToRegulator(TestUsers.Producer, file.Id, submittedBy: null, Later()).IsSuccess);
+
+        Assert.Null(submission.CurrentCycle.SubmittedBy);
+        Assert.Equal(TestUsers.Producer.UserId, submission.CurrentCycle.SubmittedByUserId);
+    }
+
+    [Fact]
+    public void A_submitted_cycle_records_when_its_data_was_extracted_whatever_has_happened_since()
+    {
+        var submission = Decided(PackagingRegulatorDecision.Accepted);
+        var submitted = submission.CurrentCycle;
+        Assert.Null(submitted.DataExtractedAt);
+
+        // A later upload opens the next cycle; the data is still recorded on the one that was submitted.
+        submission.StartFileUpload(TestUsers.Producer, "token-2", Later());
+        var now = Later();
+
+        Assert.True(submission.RecordDataExtracted(submitted.Id, now).IsSuccess);
+        Assert.Equal(now, submitted.DataExtractedAt);
+        Assert.Null(submission.CurrentCycle.DataExtractedAt);
+    }
+
+    [Fact]
+    public void A_cycle_that_has_not_been_submitted_has_no_data_to_extract()
+    {
+        var submission = Started(out _);
+
+        Assert.Equal(
+            "packaging.cycle_not_submitted",
+            submission.RecordDataExtracted(submission.CurrentCycle.Id, Later()).Error?.Code);
+        Assert.Equal("packaging.cycle_not_submitted", submission.RecordDataExtracted(Guid.NewGuid(), Later()).Error?.Code);
+    }
+
     private PackagingSubmission Started(out SubmissionFile file)
     {
         var submission = PackagingSubmission.Start(
             TestUsers.Producer, TestUsers.ProducerOrganisationId, complianceSchemeId: null,
-            "July to December 2025", packagingYear: 2025, registrationYear: 2026, _now);
+            submissionPeriodId: 6, packagingYear: 2025, registrationYear: 2026, _now);
 
         file = submission.StartFileUpload(TestUsers.Producer, "token-1", _now).Value;
         return submission;

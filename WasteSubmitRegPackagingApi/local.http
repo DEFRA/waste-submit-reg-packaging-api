@@ -100,7 +100,7 @@ X-User-Id: {{producer}}
 X-User-Type: Producer
 X-Organisation-Id: {{org}}
 
-{ "organisationId": "{{org}}", "submissionPeriod": "July to December 2025" }
+{ "organisationId": "{{org}}", "submissionPeriodId": 6 }
 
 ### 8. Read it back → nextStep AwaitFileCheck
 GET {{base}}/packaging/submissions/{{packaging.response.body.$.packagingSubmissionId}}

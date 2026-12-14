@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): the rows of a submitted file.
+
+  pkg_packaging_data_row   One row per data row of a file submitted to the regulator, written after the submission by
+                           a background worker. The columns are the POM file's. The organisation id, the weight
+                           and the two unit counts are whole numbers, as the file's rules require; the rest are the
+                           file's codes, as text. A file's rows are written together, in one transaction, and
+                           replaced together if it is run again. A file with a value that is not a whole number
+                           in a number column cannot be written.
+
+  pkg_submission_cycle     data_extracted_at says the rows of the cycle's submitted file have been written. A cycle
+                           that is submitted and has no data_extracted_at is the worker's work to do.
+                           data_extract_attempts counts the tries, so a file that can't be read is left alone after a
+                           few. See docs/packaging_workflow.md.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0011-packaging-data-row" author="waste-submit-reg">
+        <sql>
+            CREATE TABLE pkg_packaging_data_row (
+                submission_file_id           uuid    NOT NULL CONSTRAINT fk_pkg_packaging_data_row_file
+                    REFERENCES pkg_submission_file (id),
+                -- The row's place in the file: 1 is the first row after the header.
+                row_number                   integer NOT NULL,
+                organisation_id              integer,
+                subsidiary_id                text,
+                organisation_size            text,
+                submission_period            text,
+                packaging_activity           text,
+                packaging_type               text,
+                packaging_class              text,
+                packaging_material           text,
+                packaging_material_subtype   text,
+                from_country                 text,
+                to_country                   text,
+                -- Kilograms. bigint, so sums are exact.
+                packaging_material_weight    bigint,
+                packaging_material_units     bigint,
+                transitional_packaging_units bigint,
+                ram_rag_rating               text,
+                CONSTRAINT pk_pkg_packaging_data_row PRIMARY KEY (submission_file_id, row_number)
+            );
+
+            ALTER TABLE pkg_submission_cycle
+                ADD COLUMN data_extracted_at     timestamptz,
+                ADD COLUMN data_extract_attempts integer NOT NULL DEFAULT 0;
+
+            -- What the worker looks for.
+            CREATE INDEX ix_pkg_submission_cycle_data_to_extract
+                ON pkg_submission_cycle (submitted_at) WHERE submitted_at IS NOT NULL AND data_extracted_at IS NULL;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

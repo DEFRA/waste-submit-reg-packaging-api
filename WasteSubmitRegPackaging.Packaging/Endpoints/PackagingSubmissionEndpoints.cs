@@ -12,10 +12,12 @@ using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingResu
 using WasteSubmitRegPackaging.Packaging.Application.Commands.StartPackagingFileUpload;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.SubmitPackagingSubmission;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.ValidatePackagingFile;
+using WasteSubmitRegPackaging.Packaging.Application.Queries.GetPackagingFileContent;
 using WasteSubmitRegPackaging.Packaging.Application.Queries.GetPackagingSubmission;
 using WasteSubmitRegPackaging.Packaging.Domain;
 using WasteSubmitRegPackaging.SharedKernel.Infrastructure.Http;
 using WasteSubmitRegPackaging.SharedKernel.Messaging;
+using WasteSubmitRegPackaging.SharedKernel.Results;
 using WasteSubmitRegPackaging.SharedKernel.Users;
 
 namespace WasteSubmitRegPackaging.Packaging.Endpoints;
@@ -23,8 +25,8 @@ namespace WasteSubmitRegPackaging.Packaging.Endpoints;
 /// <summary>
 /// The packaging data workflow: the whole flow, thin (docs/packaging_workflow.md).
 ///
-/// <b>Published:</b> the four endpoints a file upload uses: start an upload, say the file was sent, read the
-/// submission, and the CDP uploader's callback. The rest are <b>SAMPLES</b>, marked "(sample)" and left out of the v1 OpenAPI document. The
+/// <b>Published:</b> the endpoints a first submission uses: start an upload, say the file was sent, read the
+/// submission, the CDP uploader's callback, download the file, and submit it. The rest are <b>SAMPLES</b>, marked "(sample)" and left out of the v1 OpenAPI document. The
 /// Manage Obligations endpoints under <c>/packaging/{packagingYear}</c> are real and aren't marked.
 ///
 /// Every producer and regulator endpoint returns the same view, with the status and the next step.
@@ -36,7 +38,7 @@ internal static class PackagingSubmissionEndpoints
 
     public static void Map(IEndpointRouteBuilder app)
     {
-        // Published: what uploading a file needs.
+        // Published: what uploading a file and submitting it need.
         var upload = app.MapGroup("/packaging/submissions").WithTags(Tag);
 
         upload.MapGet("/{packagingSubmissionId:guid}", GetPackagingSubmission)
@@ -51,6 +53,16 @@ internal static class PackagingSubmissionEndpoints
             .RequireAuthorization(ModulePolicies.Read)
             .RequireProducer();
 
+        upload.MapGet("/", FindPackagingSubmission)
+            .WithName("FindPackagingSubmission")
+            .WithSummary("A submitter's packaging submission for a submission period, or 404 if not started")
+            .WithDescription(
+                "What a list of periods shows for one period: the submission's status, as GetPackagingSubmission " +
+                "returns it. 404 packaging.not_started when nothing has been uploaded for the period yet.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequireAuthorization(ModulePolicies.Read)
+            .RequireProducer();
+
         upload.MapPost("/file-uploads", StartPackagingFileUpload)
             .WithName("StartPackagingFileUpload")
             .WithSummary("Start a file upload. The first one creates the packaging submission")
@@ -59,6 +71,8 @@ internal static class PackagingSubmissionEndpoints
                 "secret: don't log it or send it to the browser. The upload form's file input must be named \"file\". " +
                 "While a file is being uploaded for the submission, no other upload can start: the answer is 409 with " +
                 "errorCode packaging.upload_in_progress and the submission's id in packagingSubmissionId. " +
+                "Once the submission is with the regulator the answer is 409 packaging.upload_not_allowed, also " +
+                "with packagingSubmissionId. " +
                 "abandonedFileId names an upload the caller started and can't say a file was sent for: if it is the " +
                 "newest upload and no file was recorded as sent, it is Failed, a report that comes for it is " +
                 "ignored, and the upload started is a new one.")
@@ -81,23 +95,33 @@ internal static class PackagingSubmissionEndpoints
             .RequireAuthorization(ModulePolicies.Write)
             .RequireProducer();
 
-        var producer = app.MapGroup("/packaging/submissions").AsSample(Tag, Area);
-
-        producer.MapGet("/", FindPackagingSubmission)
-            .WithName("FindPackagingSubmission")
-            .WithSummary("A submitter's packaging submission for a submission period, or 404 if not started (sample)")
+        upload.MapGet("/{packagingSubmissionId:guid}/files/{fileId:guid}/content", GetPackagingFileContent)
+            .WithName("GetPackagingFileContent")
+            .WithSummary("A file the producer uploaded, as it was uploaded")
+            .WithDescription(
+                "The CSV file, as an attachment with the name it was uploaded with. 404 packaging.file_not_found " +
+                "for a file the uploader didn't store: one still uploading, failed or rejected.")
+            .Produces(StatusCodes.Status200OK, contentType: "text/csv")
             .RequireAuthorization(ModulePolicies.Read)
             .RequireProducer();
+
+        upload.MapPost("/{packagingSubmissionId:guid}/submit", SubmitPackagingSubmission)
+            .WithName("SubmitPackagingSubmission")
+            .WithSummary("Submit the checked file to the regulator. Returns the submission")
+            .WithDescription(
+                "fileId is the file the producer was shown. 409 packaging.file_not_current if a newer file has been " +
+                "uploaded since, and 409 packaging.step_not_available if submitting isn't the next step. The " +
+                "file's rows are written to the database afterwards, in the background.")
+            .ProducesBadRequestProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(ModulePolicies.Write)
+            .RequireProducer();
+
+        var producer = app.MapGroup("/packaging/submissions").AsSample(Tag, Area);
 
         producer.MapPost("/{packagingSubmissionId:guid}/resubmission-fee-payment", RecordPackagingResubmissionFeePayment)
             .WithName("RecordPackagingResubmissionFeePayment")
             .WithSummary("Resubmissions only: record the payment reference for the fee (sample, placeholder)")
-            .RequireAuthorization(ModulePolicies.Write)
-            .RequireProducer();
-
-        producer.MapPost("/{packagingSubmissionId:guid}/submit", SubmitPackagingSubmission)
-            .WithName("SubmitPackagingSubmission")
-            .WithSummary("Submit the checked file to the regulator (sample)")
             .RequireAuthorization(ModulePolicies.Write)
             .RequireProducer();
 
@@ -123,13 +147,13 @@ internal static class PackagingSubmissionEndpoints
     private static async Task<Results<Ok<PackagingSubmissionView>, ProblemHttpResult>> FindPackagingSubmission(
         [FromQuery, Required] Guid organisationId,
         [FromQuery] Guid? complianceSchemeId,
-        [FromQuery, Required] string submissionPeriod,
+        [FromQuery, Required] int submissionPeriodId,
         [FromServices] ICurrentUser currentUser,
         [FromServices] IQueryHandler<FindPackagingSubmissionQuery, PackagingSubmissionView> handler,
         CancellationToken cancellationToken)
     {
         var result = await handler.HandleAsync(
-            new FindPackagingSubmissionQuery(currentUser.Producer!, organisationId, complianceSchemeId, submissionPeriod),
+            new FindPackagingSubmissionQuery(currentUser.Producer!, organisationId, complianceSchemeId, submissionPeriodId),
             cancellationToken);
 
         return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();
@@ -148,6 +172,23 @@ internal static class PackagingSubmissionEndpoints
         return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();
     }
 
+    private static async Task<Results<FileStreamHttpResult, ProblemHttpResult>> GetPackagingFileContent(
+        Guid packagingSubmissionId,
+        Guid fileId,
+        [FromServices] ICurrentUser currentUser,
+        [FromServices] IQueryHandler<GetPackagingFileContentQuery, PackagingFileContent> handler,
+        CancellationToken cancellationToken)
+    {
+        var result = await handler.HandleAsync(
+            new GetPackagingFileContentQuery(
+                currentUser.Producer!, new PackagingSubmissionId(packagingSubmissionId), fileId),
+            cancellationToken);
+
+        return result.IsSuccess
+            ? TypedResults.Stream(result.Value.Content, "text/csv", result.Value.FileName)
+            : result.Error.ToProblem();
+    }
+
     private static async Task<Results<Ok<StartPackagingFileUploadResponse>, ProblemHttpResult>> StartPackagingFileUpload(
         StartPackagingFileUploadRequest request,
         [FromServices] ICurrentUser currentUser,
@@ -157,15 +198,15 @@ internal static class PackagingSubmissionEndpoints
         // The Required checks have already run, so the ! operators are safe.
         var result = await handler.HandleAsync(
             new StartPackagingFileUploadCommand(
-                currentUser.Producer!, request.OrganisationId!.Value, request.ComplianceSchemeId, request.SubmissionPeriod!,
+                currentUser.Producer!, request.OrganisationId!.Value, request.ComplianceSchemeId, request.SubmissionPeriodId!.Value,
                 request.AbandonedFileId),
             cancellationToken);
 
         if (result.IsFailure)
             return result.Error.ToProblem();
 
-        if (result.Value.UploadInProgress)
-            return UploadInProgressProblem(result.Value.PackagingSubmissionId);
+        if (result.Value.Refused is { } refused)
+            return RefusedUploadProblem(refused, result.Value.PackagingSubmissionId);
 
         return TypedResults.Ok(new StartPackagingFileUploadResponse(
             result.Value.PackagingSubmissionId,
@@ -173,10 +214,10 @@ internal static class PackagingSubmissionEndpoints
             $"/packaging/file-uploads/{result.Value.FileId}/scan-result/{result.Value.CallbackToken}"));
     }
 
-    /// <summary>The usual problem for the error, and which submission the upload is for, so the caller can wait for it.</summary>
-    private static ProblemHttpResult UploadInProgressProblem(Guid packagingSubmissionId)
+    /// <summary>The usual problem for the error, and which submission the upload is for, so the caller can show it.</summary>
+    private static ProblemHttpResult RefusedUploadProblem(Error refused, Guid packagingSubmissionId)
     {
-        var problem = PackagingErrors.UploadInProgress.ToProblem();
+        var problem = refused.ToProblem();
         problem.ProblemDetails.Extensions["packagingSubmissionId"] = packagingSubmissionId;
         return problem;
     }
@@ -217,7 +258,7 @@ internal static class PackagingSubmissionEndpoints
         var result = await handler.HandleAsync(
             new RecordPackagingFileScanResultCommand(
                 fileId, token, file?.Filename, stored, file?.ErrorCode, file?.ErrorMessage,
-                request.Metadata?.UploadReference),
+                request.Metadata?.UploadReference, file?.ContentType, file?.DetectedContentType),
             cancellationToken);
 
         if (result.IsFailure)
@@ -259,7 +300,7 @@ internal static class PackagingSubmissionEndpoints
     {
         var result = await handler.HandleAsync(
             new SubmitPackagingSubmissionCommand(
-                currentUser.Producer!, new PackagingSubmissionId(packagingSubmissionId), request.FileId!.Value, request.SubmittedBy!),
+                currentUser.Producer!, new PackagingSubmissionId(packagingSubmissionId), request.FileId!.Value, request.SubmittedBy),
             cancellationToken);
 
         return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();

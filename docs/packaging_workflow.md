@@ -42,6 +42,7 @@ environments.
 | Fixes errors, reads warnings | A new upload is a new file row. Nothing else changes |
 | Pays the fee (resubmissions only) | The payment reference, on the cycle |
 | Declares and submits | The file submitted, by whom, on the cycle. Status `SubmittedToRegulator` |
+| (Nothing: in the background) | The submitted file's rows, in `pkg_packaging_data_row`, and when, on the cycle. See [Writing the submitted file's rows](#writing-the-submitted-files-rows) |
 | (The regulator decides) | The decision, on the cycle. Status `AcceptedByRegulator` or `RejectedByRegulator` |
 | Uploads again after a decision | A new cycle |
 
@@ -54,7 +55,7 @@ submission per submitter and submission period.
 
 | Thing | Table | One row per | Records |
 |---|---|---|---|
-| Submission (`PackagingSubmission`) | `pkg_packaging_submission` | Submitter and submission period | Who, which period, and the one status |
+| Submission (`PackagingSubmission`) | `pkg_packaging_submission` | Submitter and submission period | Who, which period (`submission_period_id`, the period's id), and the one status |
 | File (`SubmissionFile`) | `pkg_submission_file` | Upload | The file name, where it is in S3, and what validating it found |
 | Cycle (`SubmissionCycle`) | `pkg_submission_cycle` | Pass from upload to the regulator's decision | The file submitted, by whom, the payment reference, the decision |
 
@@ -63,6 +64,8 @@ submission per submitter and submission period.
   it never overwrites what went before, and the rows are the history: there is no separate history table.
 - The three are one aggregate. They are always loaded and saved together, and every change goes through a method on
   `PackagingSubmission`.
+- A fourth table, `pkg_packaging_data_row`, holds the rows of submitted files. It is not part of the aggregate: a
+  file can have very many rows, so they are written and read in bulk, never loaded with the submission.
 
 ## The status
 
@@ -179,6 +182,12 @@ A file row that is `Uploading` is at one of two stages, told apart by `sent_at`:
 - **A rejected file keeps the uploader's code** (`FILE_VIRUS`, `FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_INVALID_TYPE`,
   `FILE_UPLOAD_FAILED`), returned as `latestFile.rejectionCode`. A frontend shows its own text for the code, in
   English or Welsh. The uploader's own message is stored (`rejection_reason`) but never returned.
+- **A stored file must be named `.csv`.** The frontend tells the uploader to accept every type a browser is known
+  to send for a CSV file, which includes plain text and "no particular type". So the name is what says the file is
+  meant as a CSV: one that isn't is recorded as rejected with `FILE_INVALID_TYPE`, as if the uploader had refused
+  it. The uploader has already stored it; nothing reads it. Each file refused for its type, by the uploader or
+  here, is logged with the type the browser declared and the type the uploader detected, so what producers'
+  browsers really send can be counted.
 - **A callback with no `file` in it is a rejected file, with no code.** That is an upload form whose file input
   isn't named `file`. It is answered 204 like any other: the uploader sends a callback again until it gets a 2xx.
 - **A form sent with no file chosen never reaches this API.** The uploader marks the upload ready and sends no
@@ -202,7 +211,9 @@ A file row that is `Uploading` is at one of two stages, told apart by `sent_at`:
   the callback: see [Validating a file](#validating-a-file).
 - The file name and its place in S3 arrive with the callback, not at step 1.
 - The user who uploaded is recorded at step 1, because the callback has none.
-- This API never calls the uploader or S3. The frontend calls `/initiate`.
+- This API never calls the uploader. The frontend calls `/initiate`.
+- This API reads S3 and never writes to it: to give a producer the file they uploaded
+  (`GET /packaging/submissions/{id}/files/{fileId}/content`), and to write a submitted file's rows.
 
 To confirm with the CDP team before relying on it: that the callback can reach this service in each environment, and
 that it sends no credentials.
@@ -243,6 +254,30 @@ screens are built, decide between:
 - **Returning them without storing.** This doesn't fit asynchronous validation: there is no request to return them
   in, so the file would have to be read and validated again for each page.
 
+## Writing the submitted file's rows
+
+Submitting only changes the status. The file's rows are written to `pkg_packaging_data_row` afterwards, in the
+background, because a file can be large.
+
+- **What is waiting is not queued anywhere else.** A cycle with `submitted_at` set and `data_extracted_at` null is
+  the work to do. `PackagingDataExtractionWorker` looks for the oldest every few seconds
+  (`Packaging:DataExtractionPollSeconds`) and runs the `ExtractPackagingData` command for it. A restart loses
+  nothing.
+- **It is switched on per environment** (`Packaging:DataExtractionEnabled`; on locally). The service needs read
+  access to the packaging files bucket first. While it is off, submitted cycles wait.
+- **One transaction per file.** The file is read from S3 as a stream and its rows are copied in; the rows and the
+  cycle's `data_extracted_at` are committed together, so a file's rows are all there or none are. Running it again
+  for the same file replaces them.
+- **Several instances can run it.** The cycle's row is locked while its file is written, and the others pass over
+  it.
+- **One column per column of the POM file**, with the row's number. The organisation id (`integer`), the weight
+  and the two unit counts (`bigint`) are whole numbers, as EPR's file rules require; the rest are the file's codes,
+  as `text`. An empty value is null. Nothing else is checked: that belongs with validation.
+- **A file that can't be read or written** is tried 5 times (`data_extract_attempts`), logged each time, and then
+  left. That includes a file with something other than a whole number in a number column, such as `12.5` or
+  `1,250`. The submission is unaffected. Today that can happen, because the placeholder validator passes any file.
+- Nothing in the view or `NextStep()` depends on it: it is not a producer's step.
+
 ## Resubmission and the fee step
 
 - A cycle is a **resubmission** when an earlier cycle was accepted. This is EPR's rule today. A cycle that follows a
@@ -266,6 +301,7 @@ screens are built, decide between:
 | Validating the file | `PlaceholderPackagingFileValidator` passes every file | Replace the class behind `IPackagingFileValidator` |
 | Starting validation | The callback endpoint calls `ValidatePackagingFile` | A background worker calls the same command |
 | The errors and warnings themselves | Not stored | See [Errors and warnings](#errors-and-warnings) |
+| Telling anyone the rows are written, or couldn't be | Logged only | A team decision: a status for regulators, or an alert |
 | The resubmission fee | Not worked out | `RecordPackagingResubmissionFeePayment`, through `IFeesApi`, from what the file says |
 | The payment | A reference on the cycle | The payment table ported from epr-payment-service |
 | The resubmission reference number (`PEPR…`) | Not there | A column on the cycle, set when the cycle opens |

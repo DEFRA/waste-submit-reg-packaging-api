@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): a submission points at its submission period by id.
+
+  submission_period_id is period_packaging_submission_period.id. It replaces submission_period, which held the
+  period's name. It is a foreign key: every module may hold foreign keys to the shared period_* tables
+  (db.changelog.xml).
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0010-submission-period-id" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE pkg_packaging_submission ADD COLUMN submission_period_id integer;
+
+            UPDATE pkg_packaging_submission s SET submission_period_id = p.id
+            FROM period_packaging_submission_period p
+            WHERE p.name = s.submission_period;
+
+            -- Dropping the column drops its unique index, uq_pkg_packaging_submission_submitter_period.
+            ALTER TABLE pkg_packaging_submission
+                ALTER COLUMN submission_period_id SET NOT NULL,
+                ADD CONSTRAINT fk_pkg_packaging_submission_submission_period
+                    FOREIGN KEY (submission_period_id) REFERENCES period_packaging_submission_period (id),
+                DROP COLUMN submission_period;
+
+            -- One submission per submitter and period, as before.
+            CREATE UNIQUE INDEX uq_pkg_packaging_submission_submitter_period
+                ON pkg_packaging_submission (organisation_id, compliance_scheme_id, submission_period_id) NULLS NOT DISTINCT;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

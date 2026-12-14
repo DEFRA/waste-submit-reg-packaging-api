@@ -14,9 +14,9 @@ public sealed class StartPackagingFileUploadRequest
     /// <summary>Set when a compliance scheme submits for its members.</summary>
     public Guid? ComplianceSchemeId { get; init; }
 
-    /// <summary>The submission period's name, for example "July to December 2025".</summary>
-    [Required, StringLength(100)]
-    public string? SubmissionPeriod { get; init; }
+    /// <summary>The submission period's <c>id</c>, as the submission period tiles give it.</summary>
+    [Required]
+    public int? SubmissionPeriodId { get; init; }
 
     /// <summary>
     /// The <c>fileId</c> of an upload the caller started and now abandons, because it can't say whether a file was
@@ -76,6 +76,14 @@ public sealed class PackagingFileScanResultFileRequest
     [StringLength(260)]
     public string? Filename { get; init; }
 
+    /// <summary>The type the browser said the file was. Logged when the file is refused for its type.</summary>
+    [StringLength(255)]
+    public string? ContentType { get; init; }
+
+    /// <summary>The type the uploader made of the file's content, if it could. Logged likewise.</summary>
+    [StringLength(255)]
+    public string? DetectedContentType { get; init; }
+
     [StringLength(100)]
     public string? S3Bucket { get; init; }
 
@@ -103,8 +111,8 @@ public sealed class SubmitPackagingSubmissionRequest
     [Required]
     public Guid? FileId { get; init; }
 
-    /// <summary>The name given on the declaration.</summary>
-    [Required, StringLength(200)]
+    /// <summary>The name given on the declaration, when the caller knows it.</summary>
+    [StringLength(200)]
     public string? SubmittedBy { get; init; }
 }
 

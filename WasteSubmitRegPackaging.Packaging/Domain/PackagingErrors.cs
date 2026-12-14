@@ -22,8 +22,8 @@ internal static class PackagingErrors
     public static readonly Error NotYourOrganisation =
         Error.Forbidden("packaging.not_your_organisation", "The user does not act for this organisation.");
 
-    public static Error UnknownSubmissionPeriod(string submissionPeriod) =>
-        Error.Validation("packaging.unknown_submission_period", $"There is no packaging submission period called '{submissionPeriod}'.");
+    public static Error UnknownSubmissionPeriod(int submissionPeriodId) =>
+        Error.Validation("packaging.unknown_submission_period", $"There is no packaging submission period with ID {submissionPeriodId}.");
 
     public static Error FileNotAwaitingValidation(PackagingFileStatus status) =>
         Error.Conflict("packaging.file_not_awaiting_validation", $"The file is {status}, so it cannot be validated.");
@@ -42,6 +42,9 @@ internal static class PackagingErrors
     public static readonly Error FileNotCurrent =
         Error.Conflict("packaging.file_not_current", "A newer file has been uploaded. Check that file before submitting.");
 
+    public static readonly Error CycleNotSubmitted =
+        Error.Conflict("packaging.cycle_not_submitted", "The cycle has no submitted file, so it has no data to write.");
+
     public static Error DecisionNotAllowed(PackagingSubmissionStatus status) =>
         Error.Conflict("packaging.decision_not_allowed", $"A decision cannot be recorded while the submission is {status}.");
 
@@ -52,7 +55,7 @@ internal static class PackagingErrors
 // Raised by the aggregate and saved to pkg_outbox_message in the same transaction, for the outbox dispatcher to send on.
 
 internal sealed record PackagingSubmissionStarted(
-    Guid PackagingSubmissionId, Guid OrganisationId, string SubmissionPeriod, DateTimeOffset OccurredAt) : IDomainEvent;
+    Guid PackagingSubmissionId, Guid OrganisationId, int SubmissionPeriodId, DateTimeOffset OccurredAt) : IDomainEvent;
 
 internal sealed record PackagingSubmissionSubmitted(
     Guid PackagingSubmissionId, int CycleNumber, bool IsResubmission, Guid FileId, DateTimeOffset OccurredAt) : IDomainEvent;
@@ -75,7 +78,7 @@ internal interface IPackagingSubmissionRepository
 
     /// <summary>The one submission a submitter has for a submission period, if any.</summary>
     Task<PackagingSubmission?> FindAsync(
-        Guid organisationId, Guid? complianceSchemeId, string submissionPeriod, CancellationToken cancellationToken);
+        Guid organisationId, Guid? complianceSchemeId, int submissionPeriodId, CancellationToken cancellationToken);
 
     Task<PackagingSubmission?> GetByFileIdAsync(Guid fileId, CancellationToken cancellationToken);
 

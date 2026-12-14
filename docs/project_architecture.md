@@ -176,10 +176,10 @@ To find code, start from the use case folder: everything one endpoint does is in
 - Only `<Name>Module`, `*Request` types and the enums they use are public. Everything else is `internal`.
 - Each module owns its tables (`reg_*`, `pkg_*`, `fee_*`, `period_*`), and **only that module writes to them**.
 - **The fee and period tables are shared.** Any module may join to the `fee_`* and `period_*` tables and hold
-  foreign keys to them (for example a packaging submission → a `period_packaging_data_period` code). Only their Liquibase changesets
+  foreign keys to them (for example a packaging submission → the id of its `period_packaging_submission_period`). Only their Liquibase changesets
   change them.
 - **There are no foreign keys between the workflow modules.** Store the other module's ID or key (for example
-  `pkg_packaging_submission.registration_year` and `submission_period`). Reads may join across them, but writes never cross. See
+  `pkg_packaging_submission.registration_year`). Reads may join across them, but writes never cross. See
   [Questions that combine domains](#questions-that-combine-domains).
 
 ## Anatomy of a use case
@@ -391,11 +391,11 @@ Fees (fee_*)                                                  used by
 SubmissionPeriods (period_*):
   period_registration_submission_period   one per window type and registration year (CsoLargeProducer 2026 ...):
                                           the payment service's [Lookup].[SubmissionPeriod] rows and ids
-  period_packaging_submission_period      one per submission period ("July to December 2025"): visible from,
-                                          opening and deadline dates
-  period_packaging_data_period            one per data period code (2025-H2, 2025-P0 ...): what the data covers,
-                                          who reports it (Large: H1, H2; Small: P0), and the submission period
-                                          that accepts it
+  period_packaging_submission_period      one per submission period ("July to December 2025"): an integer id
+                                          (1 is the earliest), visible from, opening and deadline dates
+  period_packaging_data_collection_period one per data collection period code (2025-H2, 2025-P0 ...): what the
+                                          data covers, who reports it (Large: H1, H2; Small: P0), and the id of
+                                          the submission period that accepts it
 ```
 
 - **When and what.** Both domains have a *when* (when you can submit) and a *what* (registration covers a
@@ -509,7 +509,7 @@ For example (illustrative, because the workflow tables are still samples):
 SELECT p.id AS packaging_submission_id, pps.name AS packaging_submission_period,
        r.id AS registration_submission_id, r.registration_year, r.status
 FROM pkg_packaging_submission p
-JOIN period_packaging_submission_period pps ON pps.name = p.submission_period
+JOIN period_packaging_submission_period pps ON pps.id = p.submission_period_id
 LEFT JOIN reg_registration_submission r
        ON r.organisation_id = p.organisation_id AND r.registration_year = pps.registration_year
 WHERE p.organisation_id = @organisationId;

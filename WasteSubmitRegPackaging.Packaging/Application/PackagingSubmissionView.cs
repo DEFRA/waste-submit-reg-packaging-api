@@ -6,13 +6,14 @@ namespace WasteSubmitRegPackaging.Packaging.Application;
 /// The one view of a packaging submission, returned by every read and every command, so the frontend always has the
 /// status and the next step from the backend and never works them out.
 /// </summary>
+/// <param name="SubmissionPeriodId">The submission period's id, as the submission periods endpoints give it.</param>
 /// <param name="NextStep">What the producer does next. Null when there is nothing for them to do.</param>
 /// <param name="Cycle">The cycle in hand: the open one, or the last one decided.</param>
 internal sealed record PackagingSubmissionView(
     Guid Id,
     Guid OrganisationId,
     Guid? ComplianceSchemeId,
-    string SubmissionPeriod,
+    int SubmissionPeriodId,
     int PackagingYear,
     int RegistrationYear,
     PackagingSubmissionStatus Status,
@@ -28,7 +29,7 @@ internal sealed record PackagingSubmissionView(
             submission.Id.Value,
             submission.OrganisationId,
             submission.ComplianceSchemeId,
-            submission.SubmissionPeriod,
+            submission.SubmissionPeriodId,
             submission.PackagingYear,
             submission.RegistrationYear,
             submission.Status,

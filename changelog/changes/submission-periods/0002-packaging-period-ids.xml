@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SubmissionPeriods module (period_*): packaging submission periods get an id, and the data period table is renamed.
+
+  period_packaging_submission_period.id         An integer key, 1 for the earliest period. Tables that point at a
+                                                submission period hold this id, not its name. As for registration
+                                                periods, ids are written in the changeset, never generated, and are
+                                                never renumbered or reused: the next is 11. The name stays, unique,
+                                                because it is the key the existing EPR submissions API stores.
+  period_packaging_data_collection_period       The new name of period_packaging_data_period: the service calls it a
+                                                data collection period. It points at its submission period by id.
+
+  The C# names follow the tables: PackagingDataCollectionPeriodRow.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="submission-periods-0004-packaging-submission-period-id" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE period_packaging_submission_period ADD COLUMN id integer;
+
+            UPDATE period_packaging_submission_period p SET id = ids.id
+            FROM (VALUES
+                (1,  'January to June 2023'),
+                (2,  'July to December 2023'),
+                (3,  'January to June 2024'),
+                (4,  'July to December 2024'),
+                (5,  'January to June 2025'),
+                (6,  'July to December 2025'),
+                (7,  'January to June 2026'),
+                (8,  'July to December 2026'),
+                (9,  'January to June 2027'),
+                (10, 'July to December 2027')) AS ids (id, name)
+            WHERE p.name = ids.name;
+
+            ALTER TABLE period_packaging_submission_period ALTER COLUMN id SET NOT NULL;
+
+            ALTER TABLE period_packaging_data_period
+                DROP CONSTRAINT fk_period_packaging_data_period_submission_period;
+
+            ALTER TABLE period_packaging_submission_period
+                DROP CONSTRAINT pk_period_packaging_submission_period,
+                ADD CONSTRAINT pk_period_packaging_submission_period PRIMARY KEY (id),
+                ADD CONSTRAINT uq_period_packaging_submission_period_name UNIQUE (name);
+        </sql>
+    </changeSet>
+
+    <changeSet id="submission-periods-0005-packaging-data-collection-period" author="waste-submit-reg">
+        <sql>
+            ALTER TABLE period_packaging_data_period RENAME TO period_packaging_data_collection_period;
+
+            ALTER TABLE period_packaging_data_collection_period
+                RENAME CONSTRAINT pk_period_packaging_data_period TO pk_period_packaging_data_collection_period;
+            ALTER TABLE period_packaging_data_collection_period
+                RENAME CONSTRAINT ck_period_packaging_data_period_producer_size
+                    TO ck_period_packaging_data_collection_period_producer_size;
+            ALTER TABLE period_packaging_data_collection_period
+                RENAME CONSTRAINT ck_period_packaging_data_period_dates TO ck_period_packaging_data_collection_period_dates;
+
+            -- The submission period that accepts this code, by id.
+            ALTER TABLE period_packaging_data_collection_period ADD COLUMN submission_period_id integer;
+
+            UPDATE period_packaging_data_collection_period d SET submission_period_id = s.id
+            FROM period_packaging_submission_period s
+            WHERE s.name = d.submission_period;
+
+            -- Dropping the column drops its index, ix_period_packaging_data_period_submission_period.
+            ALTER TABLE period_packaging_data_collection_period
+                ALTER COLUMN submission_period_id SET NOT NULL,
+                ADD CONSTRAINT fk_period_packaging_data_collection_period_submission_period
+                    FOREIGN KEY (submission_period_id) REFERENCES period_packaging_submission_period (id),
+                DROP COLUMN submission_period;
+
+            CREATE INDEX ix_period_packaging_data_collection_period_submission_period
+                ON period_packaging_data_collection_period (submission_period_id);
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

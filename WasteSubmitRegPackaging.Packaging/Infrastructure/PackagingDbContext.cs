@@ -33,7 +33,6 @@ internal sealed class PackagingSubmissionConfiguration : IEntityTypeConfiguratio
             .HasConversion(id => id.Value, value => new PackagingSubmissionId(value))
             .ValueGeneratedNever();
 
-        builder.Property(s => s.SubmissionPeriod).HasMaxLength(100);
         builder.Property(s => s.Status).HasConversion<string>().HasMaxLength(40);
 
         // Optimistic concurrency on Postgres's xmin system column, as Registration.
@@ -88,11 +87,11 @@ internal sealed class PackagingSubmissionRepository(PackagingDbContext dbContext
         dbContext.PackagingSubmissions.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
 
     public Task<PackagingSubmission?> FindAsync(
-        Guid organisationId, Guid? complianceSchemeId, string submissionPeriod, CancellationToken cancellationToken) =>
+        Guid organisationId, Guid? complianceSchemeId, int submissionPeriodId, CancellationToken cancellationToken) =>
         dbContext.PackagingSubmissions.SingleOrDefaultAsync(
             s => s.OrganisationId == organisationId
                  && s.ComplianceSchemeId == complianceSchemeId
-                 && s.SubmissionPeriod == submissionPeriod,
+                 && s.SubmissionPeriodId == submissionPeriodId,
             cancellationToken);
 
     public Task<PackagingSubmission?> GetByFileIdAsync(Guid fileId, CancellationToken cancellationToken) =>
