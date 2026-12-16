@@ -193,10 +193,25 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
         Assert.Equal(submitSavesFirst, loaded.Files.Single(f => f.Id == newUpload.Id).IsNotSent);
     }
 
+    [Fact]
+    public async Task A_submission_for_a_submission_period_that_does_not_exist_is_refused()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        var producer = NewProducer();
+        var submission = PackagingSubmission.Start(
+            producer, producer.OrganisationId, complianceSchemeId: null, submissionPeriodId: 99, 2025, 2026, s_now);
+
+        await using var context = CreateContext();
+        context.PackagingSubmissions.Add(submission);
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync(Ct));
+        Assert.Contains("fk_pkg_packaging_submission_submission_period", exception.InnerException!.Message);
+    }
+
     private static PackagingSubmission Started(ProducerUser producer)
     {
         var submission = PackagingSubmission.Start(
-            producer, producer.OrganisationId, complianceSchemeId: null, "July to December 2025", 2025, 2026, s_now);
+            producer, producer.OrganisationId, complianceSchemeId: null, submissionPeriodId: 6, 2025, 2026, s_now);
         submission.StartFileUpload(producer, "token-1", s_now);
         return submission;
     }

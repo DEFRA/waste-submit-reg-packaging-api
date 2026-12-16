@@ -1,10 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using WasteSubmitRegPackaging.Packaging.Application;
+using WasteSubmitRegPackaging.Packaging.Domain;
+using WasteSubmitRegPackaging.Packaging.Infrastructure;
 using WasteSubmitRegPackaging.SharedKernel.Infrastructure.Http;
 using WasteSubmitRegPackaging.SharedKernel.Users;
 
@@ -12,12 +18,14 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Packaging;
 
 /// <summary>
 /// The packaging workflow called over HTTP, as the frontend, the CDP uploader and the regulator frontend would, through
-/// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Nothing is substituted.
+/// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Only S3 is substituted,
+/// in the tests that read a file.
 /// Each test uses its own organisation, so they don't share a submission. Needs Docker; skips without it.
 /// </summary>
 public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
 {
-    private const string Period = "July to December 2025";
+    // "July to December 2025".
+    private const int PeriodId = 6;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -246,6 +254,33 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
     }
 
+    [Theory]
+    [InlineData("packaging.txt", "Rejected", "FILE_INVALID_TYPE")]
+    [InlineData("packaging", "Rejected", "FILE_INVALID_TYPE")]
+    [InlineData("packaging.csv.exe", "Rejected", "FILE_INVALID_TYPE")]
+    [InlineData("Packaging Data.CSV", "Valid", null)]
+    public async Task A_stored_file_is_only_kept_if_it_is_named_as_a_csv(string fileName, string status, string? rejectionCode)
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, upload);
+
+        // The uploader accepted it: its declared type is one a CSV file can have.
+        var callback = await CallbackAsync(app, upload.CallbackPath, Stored(fileName));
+
+        Assert.Equal(HttpStatusCode.NoContent, callback.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal(status, file.GetProperty("status").GetString());
+        Assert.Equal(rejectionCode, file.GetProperty("rejectionCode").GetString());
+        Assert.Equal(
+            rejectionCode is null ? "SubmitToRegulator" : "UploadFile",
+            body.RootElement.GetProperty("nextStep").GetString());
+    }
+
     [Fact]
     public async Task A_callback_with_no_file_in_it_is_recorded_as_rejected_so_the_uploader_does_not_send_it_again()
     {
@@ -317,7 +352,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         await FileSentAsync(client, upload);
 
         var refused = await client.PostAsJsonAsync("/packaging/submissions/file-uploads",
-            new { organisationId = producer.OrganisationId, submissionPeriod = Period }, Ct);
+            new { organisationId = producer.OrganisationId, submissionPeriodId = PeriodId }, Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         using (var problem = await Json(refused))
@@ -510,7 +545,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         using var other = Client(app, NewProducer());
 
         var start = await other.PostAsJsonAsync("/packaging/submissions/file-uploads",
-            new { organisationId = owner.OrganisationId, submissionPeriod = Period }, Ct);
+            new { organisationId = owner.OrganisationId, submissionPeriodId = PeriodId }, Ct);
         var read = await other.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, start.StatusCode);
@@ -528,7 +563,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         using var readOnly = Client(readOnlyApp, producer);
 
         var start = await readOnly.PostAsJsonAsync("/packaging/submissions/file-uploads",
-            new { organisationId = producer.OrganisationId, submissionPeriod = Period }, Ct);
+            new { organisationId = producer.OrganisationId, submissionPeriodId = PeriodId }, Ct);
         var tile = await readOnly.GetAsync(Tile(producer), Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, start.StatusCode);
@@ -545,10 +580,218 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         using var client = Client(app, producer);
 
         var response = await client.PostAsJsonAsync("/packaging/submissions/file-uploads",
-            new { organisationId = producer.OrganisationId, submissionPeriod = "January to June 1999" }, Ct);
+            new { organisationId = producer.OrganisationId, submissionPeriodId = 99 }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("packaging.unknown_submission_period", await Code(response));
+    }
+
+    [Fact]
+    public async Task Starting_an_upload_for_a_submission_that_is_with_the_regulator_is_refused_and_says_which_submission()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, upload)).StatusCode);
+
+        var response = await client.PostAsJsonAsync("/packaging/submissions/file-uploads",
+            new { organisationId = producer.OrganisationId, submissionPeriodId = PeriodId }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var body = await Json(response);
+        Assert.Equal("packaging.upload_not_allowed", body.RootElement.GetProperty("errorCode").GetString());
+        // So the caller can show the submission the period already has.
+        Assert.Equal(upload.SubmissionId, body.RootElement.GetProperty("packagingSubmissionId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_file_can_be_submitted_without_a_name()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        var response = await client.PostAsJsonAsync(
+            $"/packaging/submissions/{upload.SubmissionId}/submit", new { fileId = upload.FileId }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_producer_can_download_the_file_they_uploaded()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(Csv));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        var response = await client.GetAsync(FileContent(upload), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/csv", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("packaging.csv", response.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.Equal(Csv, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_file_that_was_not_stored_or_belongs_to_another_organisation_cannot_be_downloaded()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(Csv));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+
+        // Started, and nothing stored for it yet.
+        var notStored = await StartUploadAsync(client, producer);
+        var missing = await client.GetAsync(FileContent(notStored), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("packaging.file_not_found", await Code(missing));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, notStored.CallbackPath, Stored())).StatusCode);
+        using var other = Client(app, NewProducer());
+        var forbidden = await other.GetAsync(FileContent(notStored), Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        Assert.Equal("packaging.not_your_organisation", await Code(forbidden));
+    }
+
+    [Fact]
+    public async Task The_rows_of_a_submitted_file_are_written_once_by_the_background_worker()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(Csv));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        // Nothing is written for a file that has only been checked.
+        await RunWorkerAsync(app);
+        Assert.Empty(await DataRowsAsync(upload.FileId));
+
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, upload)).StatusCode);
+        await RunWorkerAsync(app);
+
+        var rows = await DataRowsAsync(upload.FileId);
+        Assert.Equal(
+            [(1, 100001, null, "PL", 2500L), (2, 100001, "SUB1", "GL", 12L)],
+            rows);
+        Assert.Equal((true, 0), await ExtractionAsync(upload.SubmissionId));
+
+        // Running it again finds nothing to do, and the rows are still there once.
+        await RunWorkerAsync(app);
+        Assert.Equal(2, (await DataRowsAsync(upload.FileId)).Count);
+    }
+
+    // The second is a packaging file whose second row has a weight that is not a whole number: its first row is not
+    // kept either.
+    [Theory]
+    [InlineData("name,address\nA Producer,1 High Street\n")]
+    [InlineData(
+        "organisation_id,packaging_material,packaging_material_weight\n100001,PL,2500\n100001,GL,\"1,250\"\n")]
+    public async Task A_submitted_file_that_cannot_be_written_is_tried_a_few_times_and_then_left(string content)
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(content));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, upload)).StatusCode);
+
+        await RunWorkerAsync(app);
+
+        Assert.Empty(await DataRowsAsync(upload.FileId));
+        Assert.Equal((false, PackagingDataExtractionWorker.MaxAttempts), await ExtractionAsync(upload.SubmissionId));
+
+        // The submission itself is untouched: it is still with the regulator.
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal("SubmittedToRegulator", body.RootElement.GetProperty("status").GetString());
+    }
+
+    private const string Csv =
+        "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
+        "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
+        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating\n" +
+        "100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n" +
+        "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n";
+
+    /// <summary>Stands in for S3: every file has the same content.</summary>
+    private sealed class FakeFileStore(string content) : IPackagingFileStore
+    {
+        public Task<Stream> OpenReadAsync(StoredFile file, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(content)));
+    }
+
+    /// <summary>An upload the uploader has stored and the placeholder validator has passed: ready to submit.</summary>
+    private static async Task<Upload> CheckedUploadAsync(
+        WebApplicationFactory<Program> app, HttpClient client, ProducerUser producer)
+    {
+        var upload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, upload);
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
+        return upload;
+    }
+
+    private static string FileContent(Upload upload) =>
+        $"/packaging/submissions/{upload.SubmissionId}/files/{upload.FileId}/content";
+
+    /// <summary>
+    /// What the worker does on each tick: extract until nothing is waiting. The tests in this class share a database,
+    /// so it also works through whatever earlier tests submitted.
+    /// </summary>
+    private static async Task RunWorkerAsync(WebApplicationFactory<Program> app)
+    {
+        var worker = app.Services.GetServices<IHostedService>().OfType<PackagingDataExtractionWorker>().Single();
+        while (await worker.ExtractNextAsync(Ct))
+        {
+        }
+    }
+
+    private async Task<List<(int RowNumber, int? OrganisationId, string? SubsidiaryId, string? Material, long? Weight)>> DataRowsAsync(Guid fileId)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionDetails.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT row_number, organisation_id, subsidiary_id, packaging_material, packaging_material_weight " +
+            "FROM pkg_packaging_data_row WHERE submission_file_id = $1 ORDER BY row_number", connection)
+        {
+            Parameters = { new NpgsqlParameter { Value = fileId } }
+        };
+
+        var rows = new List<(int, int?, string?, string?, long?)>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            rows.Add((
+                reader.GetInt32(0),
+                reader.IsDBNull(1) ? null : reader.GetInt32(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetInt64(4)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Whether the submission's cycle has its data extracted, and how many tries have failed.</summary>
+    private async Task<(bool Extracted, int Attempts)> ExtractionAsync(Guid submissionId)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionDetails.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT data_extracted_at IS NOT NULL, data_extract_attempts FROM pkg_submission_cycle WHERE packaging_submission_id = $1",
+            connection)
+        {
+            Parameters = { new NpgsqlParameter { Value = submissionId } }
+        };
+
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+        return (reader.GetBoolean(0), reader.GetInt32(1));
     }
 
     private sealed record Upload(Guid SubmissionId, Guid FileId, string CallbackPath);
@@ -557,7 +800,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         HttpClient client, ProducerUser producer, Guid? complianceSchemeId = null, Guid? abandonedFileId = null)
     {
         var response = await client.PostAsJsonAsync("/packaging/submissions/file-uploads",
-            new { organisationId = producer.OrganisationId, complianceSchemeId, submissionPeriod = Period, abandonedFileId }, Ct);
+            new { organisationId = producer.OrganisationId, complianceSchemeId, submissionPeriodId = PeriodId, abandonedFileId }, Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = await Json(response);
@@ -622,18 +865,22 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     private static string Tile(ProducerUser producer) =>
-        $"/packaging/submissions?organisationId={producer.OrganisationId}&submissionPeriod={Uri.EscapeDataString(Period)}";
+        $"/packaging/submissions?organisationId={producer.OrganisationId}&submissionPeriodId={PeriodId}";
 
     private static ProducerUser NewProducer() => new(Guid.NewGuid(), Guid.NewGuid());
 
-    private WebApplicationFactory<Program> App()
+    private WebApplicationFactory<Program> App(IPackagingFileStore? fileStore = null)
     {
         var settings = new Dictionary<string, string?>(PostgresSettings.For(database.ConnectionDetails))
         {
             [$"Acl:Clients:{AclTestFactory.ClientId}:Scopes:1"] = "write"
         };
 
-        return new AclTestFactory(settings);
+        var app = new AclTestFactory(settings);
+        return fileStore is null
+            ? app
+            : app.WithWebHostBuilder(builder => builder.ConfigureTestServices(
+                services => services.Replace(ServiceDescriptor.Scoped(_ => fileStore))));
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> app, ProducerUser producer) => Client(app, new Dictionary<string, string>

@@ -36,8 +36,8 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
     /// <summary>Set when a compliance scheme submits for its members. Null for a direct producer.</summary>
     public Guid? ComplianceSchemeId { get; private set; }
 
-    /// <summary>The submission period's name, for example "July to December 2025": the key the periods are known by.</summary>
-    public string SubmissionPeriod { get; private set; } = null!;
+    /// <summary>The submission period's id (<c>period_packaging_submission_period.id</c>).</summary>
+    public int SubmissionPeriodId { get; private set; }
 
     public int PackagingYear { get; private set; }
 
@@ -84,7 +84,7 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
         ProducerUser startedBy,
         Guid organisationId,
         Guid? complianceSchemeId,
-        string submissionPeriod,
+        int submissionPeriodId,
         int packagingYear,
         int registrationYear,
         DateTimeOffset now)
@@ -94,7 +94,7 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
             Id = PackagingSubmissionId.New(),
             OrganisationId = organisationId,
             ComplianceSchemeId = complianceSchemeId,
-            SubmissionPeriod = submissionPeriod,
+            SubmissionPeriodId = submissionPeriodId,
             PackagingYear = packagingYear,
             RegistrationYear = registrationYear,
             Status = PackagingSubmissionStatus.InProgress,
@@ -102,7 +102,7 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
             CreatedAt = now
         };
 
-        submission.Raise(new PackagingSubmissionStarted(submission.Id.Value, organisationId, submissionPeriod, now));
+        submission.Raise(new PackagingSubmissionStarted(submission.Id.Value, organisationId, submissionPeriodId, now));
         return submission;
     }
 
@@ -265,8 +265,8 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
 
     /// <summary>The producer submits the file they have checked to the regulator.</summary>
     /// <param name="fileId">The file the producer was shown. It must still be the latest, or they'd submit one they haven't seen.</param>
-    /// <param name="submittedBy">The name given on the declaration.</param>
-    public Result SubmitToRegulator(ProducerUser submittedByUser, Guid fileId, string submittedBy, DateTimeOffset now)
+    /// <param name="submittedBy">The name given on the declaration, when the caller knows it.</param>
+    public Result SubmitToRegulator(ProducerUser submittedByUser, Guid fileId, string? submittedBy, DateTimeOffset now)
     {
         if (StepNotNext(PackagingNextStep.SubmitToRegulator, now) is { } error)
             return error;
@@ -278,6 +278,20 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
         Status = PackagingSubmissionStatus.SubmittedToRegulator;
 
         Raise(new PackagingSubmissionSubmitted(Id.Value, CurrentCycle.CycleNumber, CurrentCycle.IsResubmission, fileId, now));
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The rows of a cycle's submitted file have been written. Not a producer's step, so it isn't checked against
+    /// <see cref="NextStep"/>: it follows the submission whatever has happened since, a decision included.
+    /// </summary>
+    public Result RecordDataExtracted(Guid cycleId, DateTimeOffset now)
+    {
+        var cycle = _cycles.SingleOrDefault(c => c.Id == cycleId);
+        if (cycle?.SubmittedFileId is null)
+            return PackagingErrors.CycleNotSubmitted;
+
+        cycle.RecordDataExtracted(now);
         return Result.Success();
     }
 

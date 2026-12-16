@@ -45,10 +45,19 @@ internal sealed class SubmissionCycle
 
     public Guid? SubmittedByUserId { get; private set; }
 
-    /// <summary>The name given on the declaration.</summary>
+    /// <summary>The name given on the declaration, when the caller knew it.</summary>
     public string? SubmittedBy { get; private set; }
 
     public DateTimeOffset? SubmittedAt { get; private set; }
+
+    /// <summary>
+    /// When the submitted file's rows were written to <c>pkg_packaging_data_row</c>. A background worker does it after
+    /// the submission, so it is null for a while after <see cref="SubmittedAt"/>.
+    /// </summary>
+    public DateTimeOffset? DataExtractedAt { get; private set; }
+
+    /// <summary>How many times writing the rows has been tried and failed. The worker counts them and stops after a few.</summary>
+    public int DataExtractAttempts { get; private set; }
 
     // The regulator's decision, which closes the cycle.
 
@@ -66,13 +75,15 @@ internal sealed class SubmissionCycle
         PaymentRecordedAt = now;
     }
 
-    internal void Submit(Guid fileId, Guid submittedByUserId, string submittedBy, DateTimeOffset now)
+    internal void Submit(Guid fileId, Guid submittedByUserId, string? submittedBy, DateTimeOffset now)
     {
         SubmittedFileId = fileId;
         SubmittedByUserId = submittedByUserId;
         SubmittedBy = submittedBy;
         SubmittedAt = now;
     }
+
+    internal void RecordDataExtracted(DateTimeOffset now) => DataExtractedAt = now;
 
     internal void Decide(PackagingRegulatorDecision decision, string? comments, Guid decidedByUserId, DateTimeOffset now)
     {

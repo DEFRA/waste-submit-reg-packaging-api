@@ -76,7 +76,10 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
 
         Assert.Equal(10, periods.Count);
         Assert.Equal("January to June 2023", periods[0].Name);
-        Assert.All(periods, p => Assert.NotEmpty(p.DataPeriods));
+        // The ids count up from 1 for the earliest period.
+        Assert.Equal(Enumerable.Range(1, 10), periods.Select(p => p.Id));
+        Assert.Equal("July to December 2027", periods[9].Name);
+        Assert.All(periods, p => Assert.NotEmpty(p.DataCollectionPeriods));
         Assert.All(periods, p => Assert.Equal(p.Year + 1, p.RegistrationYear));
     }
 
@@ -92,8 +95,8 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         Assert.Equal("July to December 2025", period.Name);
         // P0 is the whole year, reported by small producers in the July to December submission period.
         Assert.Equal(
-            new PackagingDataPeriod("2025-P0", "P0", "January to December 2025", new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), ProducerSize.Small),
-            Assert.Single(period.DataPeriods));
+            new PackagingDataCollectionPeriod("2025-P0", "P0", "January to December 2025", new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31), ProducerSize.Small),
+            Assert.Single(period.DataCollectionPeriods));
         // Stored as UK local time, returned with the UK offset: winter for 1 January, summer time for 1 April.
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), period.OpeningDate);
         Assert.Equal(TimeSpan.Zero, period.OpeningDate.Offset);
@@ -113,8 +116,8 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
 
         Assert.Equal(
             [("2024-P1", new DateOnly(2024, 1, 1)), ("2024-P2", new DateOnly(2024, 4, 1)), ("2024-P3", new DateOnly(2024, 5, 1))],
-            period.DataPeriods.Select(d => (d.Code, d.StartDate)));
-        Assert.All(period.DataPeriods, d => Assert.Equal(new DateOnly(2024, 6, 30), d.EndDate));
+            period.DataCollectionPeriods.Select(d => (d.Code, d.StartDate)));
+        Assert.All(period.DataCollectionPeriods, d => Assert.Equal(new DateOnly(2024, 6, 30), d.EndDate));
     }
 
     [Fact]
@@ -124,7 +127,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         await using var context = CreateContext();
 
         var dataPeriods = (await new GetPackagingSubmissionPeriodsHandler(context)
-            .HandleAsync(new GetPackagingSubmissionPeriodsQuery(), Ct)).Value.SelectMany(p => p.DataPeriods).ToList();
+            .HandleAsync(new GetPackagingSubmissionPeriodsQuery(), Ct)).Value.SelectMany(p => p.DataCollectionPeriods).ToList();
 
         Assert.Equal(17, dataPeriods.Count);
         Assert.All(dataPeriods, d => Assert.Equal(d.ShortCode == "P0" ? ProducerSize.Small : ProducerSize.Large, d.ProducerSize));
@@ -159,7 +162,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
             tiles.Select(t => t.Name));
         var julyToDecember2026 = tiles[1];
         Assert.False(julyToDecember2026.IsOpen);
-        Assert.Equal(["P0", "H2"], julyToDecember2026.DataPeriods.Select(d => d.ShortCode));
+        Assert.Equal(["P0", "H2"], julyToDecember2026.DataCollectionPeriods.Select(d => d.ShortCode));
         Assert.True(tiles[0].IsOpen);
     }
 
@@ -171,7 +174,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         var tiles = await TilesAsync(SubmitterType.DirectProducer, ProducerSize.Small, s_midDecember2026);
 
         Assert.Equal(["July to December 2026", "July to December 2025", "July to December 2024"], tiles.Select(t => t.Name));
-        Assert.All(tiles, t => Assert.Equal("P0", Assert.Single(t.DataPeriods).ShortCode));
+        Assert.All(tiles, t => Assert.Equal("P0", Assert.Single(t.DataCollectionPeriods).ShortCode));
     }
 
     [Fact]
@@ -182,8 +185,8 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         var tiles = await TilesAsync(SubmitterType.DirectProducer, ProducerSize.Large, s_midDecember2026);
 
         Assert.Equal(8, tiles.Count);
-        Assert.DoesNotContain(tiles.SelectMany(t => t.DataPeriods), d => d.ProducerSize == ProducerSize.Small);
-        Assert.Equal("H2", Assert.Single(tiles[1].DataPeriods).ShortCode);
+        Assert.DoesNotContain(tiles.SelectMany(t => t.DataCollectionPeriods), d => d.ProducerSize == ProducerSize.Small);
+        Assert.Equal("H2", Assert.Single(tiles[1].DataCollectionPeriods).ShortCode);
     }
 
     [Fact]
@@ -233,7 +236,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         var tile = Assert.Single((await Handler(context, s_midDecember2026).HandleAsync(
             new GetPackagingSubmissionPeriodsForSubmitterQuery(SubmitterType.DirectProducer, ProducerSize.Small, "July to December 2026"), Ct)).Value);
 
-        var p0 = Assert.Single(tile.DataPeriods);
+        var p0 = Assert.Single(tile.DataCollectionPeriods);
         Assert.Equal(("2026-P0", "P0", "January to December 2026"), (p0.Code, p0.ShortCode, p0.Description));
     }
 
@@ -295,7 +298,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
         public bool Equals(PackagingSubmissionPeriodTile? x, PackagingSubmissionPeriodTile? y) =>
             x is not null && y is not null
             && (x.Name, x.Year, x.OpeningDate, x.DeadlineDate, x.IsOpen) == (y.Name, y.Year, y.OpeningDate, y.DeadlineDate, y.IsOpen)
-            && x.DataPeriods.SequenceEqual(y.DataPeriods);
+            && x.DataCollectionPeriods.SequenceEqual(y.DataCollectionPeriods);
 
         public int GetHashCode(PackagingSubmissionPeriodTile obj) => obj.Name.GetHashCode(StringComparison.Ordinal);
     }

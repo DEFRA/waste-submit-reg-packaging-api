@@ -16,7 +16,7 @@ internal sealed record GetPackagingSubmissionQuery(PackagingSubmissionId Packagi
 /// there isn't one, which is the "not started" state.
 /// </summary>
 internal sealed record FindPackagingSubmissionQuery(
-    ProducerUser Producer, Guid OrganisationId, Guid? ComplianceSchemeId, string SubmissionPeriod)
+    ProducerUser Producer, Guid OrganisationId, Guid? ComplianceSchemeId, int SubmissionPeriodId)
     : IQuery<PackagingSubmissionView>;
 
 /// <summary>
@@ -56,7 +56,7 @@ internal sealed class GetPackagingSubmissionHandler(PackagingDbContext dbContext
             .SingleOrDefaultAsync(
                 s => s.OrganisationId == query.OrganisationId
                      && s.ComplianceSchemeId == query.ComplianceSchemeId
-                     && s.SubmissionPeriod == query.SubmissionPeriod,
+                     && s.SubmissionPeriodId == query.SubmissionPeriodId,
                 cancellationToken);
 
         return submission is null ? PackagingErrors.NotStarted : PackagingSubmissionView.From(submission, timeProvider.GetUtcNow());

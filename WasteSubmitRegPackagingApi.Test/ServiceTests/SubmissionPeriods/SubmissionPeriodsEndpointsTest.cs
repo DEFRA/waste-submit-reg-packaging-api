@@ -31,10 +31,11 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
         var period = body.RootElement.GetProperty("items")[0];
+        Assert.Equal(1, period.GetProperty("id").GetInt32());
         Assert.Equal("January to June 2023", period.GetProperty("name").GetString());
         Assert.Equal(2023, period.GetProperty("year").GetInt32());
         Assert.Equal(2024, period.GetProperty("registrationYear").GetInt32());
-        Assert.NotEqual(0, period.GetProperty("dataPeriods").GetArrayLength());
+        Assert.NotEqual(0, period.GetProperty("dataCollectionPeriods").GetArrayLength());
     }
 
     [Fact]
@@ -116,8 +117,10 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
             items.EnumerateArray().Select(tile => tile.GetProperty("name").GetString()));
 
         var newest = items[0];
+        // "July to December 2026": the id a frontend sends to start an upload.
+        Assert.Equal(8, newest.GetProperty("id").GetInt32());
         Assert.False(newest.GetProperty("isOpen").GetBoolean());
-        var dataPeriod = Assert.Single(newest.GetProperty("dataPeriods").EnumerateArray());
+        var dataPeriod = Assert.Single(newest.GetProperty("dataCollectionPeriods").EnumerateArray());
         Assert.Equal("2026-P0", dataPeriod.GetProperty("code").GetString());
         Assert.Equal("P0", dataPeriod.GetProperty("shortCode").GetString());
         Assert.Equal("Small", dataPeriod.GetProperty("producerSize").GetString());
@@ -143,7 +146,7 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
         Assert.EndsWith("+01:00", tile.GetProperty("deadlineDate").GetString());
         Assert.Equal(
             ["P0", "H2"],
-            tile.GetProperty("dataPeriods").EnumerateArray().Select(d => d.GetProperty("shortCode").GetString()));
+            tile.GetProperty("dataCollectionPeriods").EnumerateArray().Select(d => d.GetProperty("shortCode").GetString()));
     }
 
     [Fact]

@@ -22,7 +22,7 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
   - shared reference data with SQL: `SubmissionPeriods/Application/Queries/GetPackagingSubmissionPeriods/`
 - **Keep it small.** Don't add infrastructure, libraries or abstractions the change doesn't need. Ask first.
 - **Don't invent domain language.** Use existing EPR terms: DirectProducer, ComplianceScheme, submission period,
-  data period. Search the code and docs for a term before you introduce one; if there isn't one, ask.
+  data collection period. Search the code and docs for a term before you introduce one; if there isn't one, ask.
 
 ## A use case is a vertical slice inside one module
 1. **Request:** a `public sealed class XxxRequest` with DataAnnotations, in `Endpoints/`. Shape errors give a 400.
