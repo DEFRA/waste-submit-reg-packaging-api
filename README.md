@@ -472,8 +472,9 @@ Not set up yet:
 
 These came with the CDP template. They are left in place because we may need them, but nothing in the service uses them.
 
-- **floci and Localstack.** These emulate AWS services such as S3 and SQS on port 4566, so code that uses them can run
-  locally without a real AWS account. The `floci` container in `compose.yml` runs
+- **This repo's floci and Localstack.** These emulate AWS services such as S3 and SQS on port 4566. The API does read
+  uploaded files from S3, but locally it uses the frontend repo's floci (also on port 4566), because that is where the
+  CDP uploader puts them. Here, the `floci` container in `compose.yml` runs
   `compose/floci/start.d/10-setup-resources.sh` on start-up, but every line that would create a bucket or queue is
   commented out, so it creates nothing. `compose/aws.env` points the AWS SDK at it with dummy credentials.
   `compose/start-localstack.sh` is the older Localstack version of the same script.

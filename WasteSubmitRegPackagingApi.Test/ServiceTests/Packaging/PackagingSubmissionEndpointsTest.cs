@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using Amazon.S3;
+using Amazon.S3.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
+using WasteSubmitRegPackaging.Packaging.Infrastructure;
 using WasteSubmitRegPackaging.SharedKernel.Infrastructure.Http;
 using WasteSubmitRegPackaging.SharedKernel.Users;
 
@@ -12,7 +17,8 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Packaging;
 
 /// <summary>
 /// The packaging workflow called over HTTP, as the frontend, the CDP uploader and the regulator frontend would, through
-/// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Nothing is substituted.
+/// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Only S3 is
+/// replaced: every stored file has the same content.
 /// Each test uses its own organisation, so they don't share a submission. Needs Docker; skips without it.
 /// </summary>
 public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
@@ -59,7 +65,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             Assert.Equal("Uploading", waiting.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
         }
 
-        // The uploader reports the file stored, which starts validation. The placeholder validator passes it at once.
+        // The uploader reports the file stored, which starts validation. Its columns are right, so it passes.
         Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
 
         using (var checkedFile = await Json(await client.GetAsync(Tile(producer), Ct)))
@@ -244,6 +250,30 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal("FILE_VIRUS", file.GetProperty("rejectionCode").GetString());
         Assert.Equal(JsonValueKind.Null, file.GetProperty("uploadReference").ValueKind);
         Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
+    }
+
+    [Fact]
+    public async Task A_file_without_the_required_columns_has_one_error_and_cannot_be_submitted()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(fileContent: "organisation_id,subsidiary_id\n110001,\n");
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+
+        var callback = await CallbackAsync(app, upload.CallbackPath, Stored());
+
+        Assert.Equal(HttpStatusCode.NoContent, callback.StatusCode);
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal("FixErrors", body.RootElement.GetProperty("nextStep").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal("Invalid", file.GetProperty("status").GetString());
+        Assert.Equal(1, file.GetProperty("errorCount").GetInt32());
+        Assert.Equal(0, file.GetProperty("warningCount").GetInt32());
+
+        var submit = await SubmitAsync(client, upload);
+        Assert.Equal(HttpStatusCode.Conflict, submit.StatusCode);
+        Assert.Equal("packaging.step_not_available", await Code(submit));
     }
 
     [Fact]
@@ -626,14 +656,24 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
 
     private static ProducerUser NewProducer() => new(Guid.NewGuid(), Guid.NewGuid());
 
-    private WebApplicationFactory<Program> App()
+    /// <param name="fileContent">What every stored file contains. By default, the required columns and no rows.</param>
+    private WebApplicationFactory<Program> App(string? fileContent = null)
     {
         var settings = new Dictionary<string, string?>(PostgresSettings.For(database.ConnectionDetails))
         {
             [$"Acl:Clients:{AclTestFactory.ClientId}:Scopes:1"] = "write"
         };
 
-        return new AclTestFactory(settings);
+        var content = Encoding.UTF8.GetBytes(fileContent ?? string.Join(',', PackagingFileValidator.RequiredColumns));
+        var s3 = Substitute.For<IAmazonS3>();
+        s3.GetObjectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new GetObjectResponse { ResponseStream = new MemoryStream(content) });
+
+        return new AclTestFactory(settings).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IAmazonS3>();
+            services.AddSingleton(s3);
+        }));
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> app, ProducerUser producer) => Client(app, new Dictionary<string, string>

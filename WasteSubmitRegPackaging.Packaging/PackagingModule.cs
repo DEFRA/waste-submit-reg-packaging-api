@@ -1,3 +1,4 @@
+using Amazon.S3;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using WasteSubmitRegPackaging.Packaging.Application;
@@ -17,9 +18,9 @@ public static class PackagingModule
         services.AddHandlersFromAssembly(typeof(PackagingModule).Assembly);
         services.AddScoped<IPackagingSubmissionRepository, PackagingSubmissionRepository>();
         services.AddOptions<PackagingOptions>().BindConfiguration("Packaging").ValidateDataAnnotations().ValidateOnStart();
+        services.AddScoped<IPackagingFileValidator, PackagingFileValidator>();
+        services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(new AmazonS3Config { ForcePathStyle = true }));
 
-        // PLACEHOLDER: passes every file. Replace with the real validator when it is built.
-        services.AddScoped<IPackagingFileValidator, PlaceholderPackagingFileValidator>();
         services.AddValidation();
 
         return services;

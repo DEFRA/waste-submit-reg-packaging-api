@@ -224,7 +224,7 @@ internal static class PackagingSubmissionEndpoints
             return result.Error.ToProblem();
 
         // PLACEHOLDER trigger for validation. The file is stored and saved as Validating; validating it is a separate
-        // command, started here only because the placeholder validator is instant. When validation is real, delete
+        // command, started here only because the validator reads just the first line. When it checks the rows, delete
         // this line and have a background worker call the same command. Nothing else changes. Its result isn't the
         // uploader's concern: a file that is no longer Validating (a repeated callback) is simply left alone.
         if (stored is not null)
