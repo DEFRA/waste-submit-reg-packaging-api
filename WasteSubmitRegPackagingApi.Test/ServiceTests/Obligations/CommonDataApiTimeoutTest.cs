@@ -104,8 +104,6 @@ public class CommonDataApiTimeoutTest
     [Fact]
     public void Waits_7_minutes_10_seconds_in_total_with_one_retry_of_3_minutes_30_seconds_by_default()
     {
-        // SUB-491: a whole year can take minutes in tst. Each attempt stays under the ~230 second limit Azure App
-        // Service puts on epr-common-data-api's requests.
         using var factory = new AclTestFactory();
 
         var options = ResilienceOptions(factory);

@@ -22,9 +22,9 @@ namespace WasteSubmitRegPackagingApi.Obligations.Services;
 /// "this organisation exists but has nothing approved this year". Flagged as an open gap in the SUB-410 plan.
 ///
 /// Each answer is cached in memory for <see cref="CacheFor"/>, as Synapse refreshes hourly (SUB-491). The call to
-/// epr-common-data-api can take minutes, longer than CDP's 60 second limit between services, so it does not stop
-/// when the caller gives up: it finishes and fills the cache, and the caller's retry is answered from it. Callers
-/// that arrive while it is still running wait for that same call rather than starting another.
+/// epr-common-data-api can take up to 2 minutes in tst, longer than CDP's 60 second limit between services, so it
+/// does not stop when the caller gives up: it finishes and fills the cache, and the caller's retry is answered from
+/// it. Callers that arrive while it is still running wait for that same call rather than starting another.
 /// </remarks>
 public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient, HybridCache cache) : IApprovedSubmissionsProvider
 {
