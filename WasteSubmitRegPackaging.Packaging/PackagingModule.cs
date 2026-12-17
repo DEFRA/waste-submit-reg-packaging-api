@@ -19,6 +19,7 @@ public static class PackagingModule
         services.AddScoped<IPackagingSubmissionRepository, PackagingSubmissionRepository>();
         services.AddOptions<PackagingOptions>().BindConfiguration("Packaging").ValidateDataAnnotations().ValidateOnStart();
         services.AddScoped<IPackagingFileValidator, PackagingFileValidator>();
+        services.AddScoped<IStoredFileReader, StoredFileReader>();
         services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(new AmazonS3Config { ForcePathStyle = true }));
 
         services.AddValidation();

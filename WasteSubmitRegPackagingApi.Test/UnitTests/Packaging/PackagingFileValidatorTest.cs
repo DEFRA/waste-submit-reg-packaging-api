@@ -1,7 +1,6 @@
 using System.Text;
-using Amazon.S3;
-using Amazon.S3.Model;
 using NSubstitute;
+using WasteSubmitRegPackaging.Packaging.Application;
 using WasteSubmitRegPackaging.Packaging.Domain;
 using WasteSubmitRegPackaging.Packaging.Infrastructure;
 
@@ -50,11 +49,11 @@ public sealed class PackagingFileValidatorTest
 
     private static Task<PackagingFileCheck> CheckAsync(string content)
     {
-        var s3 = Substitute.For<IAmazonS3>();
-        s3.GetObjectAsync("bucket", "key", Arg.Any<CancellationToken>())
-            .Returns(new GetObjectResponse { ResponseStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) });
+        var file = new StoredFile("packaging.csv", "bucket", "key");
+        var fileReader = Substitute.For<IStoredFileReader>();
+        fileReader.OpenAsync(file, Arg.Any<CancellationToken>())
+            .Returns(new MemoryStream(Encoding.UTF8.GetBytes(content)));
 
-        return new PackagingFileValidator(s3).CheckAsync(
-            new StoredFile("packaging.csv", "bucket", "key"), TestContext.Current.CancellationToken);
+        return new PackagingFileValidator(fileReader).CheckAsync(file, TestContext.Current.CancellationToken);
     }
 }

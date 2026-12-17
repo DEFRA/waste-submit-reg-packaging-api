@@ -1,4 +1,3 @@
-using Amazon.S3;
 using WasteSubmitRegPackaging.Packaging.Application;
 using WasteSubmitRegPackaging.Packaging.Domain;
 
@@ -7,7 +6,7 @@ namespace WasteSubmitRegPackaging.Packaging.Infrastructure;
 /// <summary>
 /// Checks that the first line of a stored file has the required columns, in order. The rows aren't checked yet.
 /// </summary>
-internal sealed class PackagingFileValidator(IAmazonS3 s3) : IPackagingFileValidator
+internal sealed class PackagingFileValidator(IStoredFileReader fileReader) : IPackagingFileValidator
 {
     /// <summary>The columns of a packaging data file, in the order they must appear.</summary>
     internal static readonly string[] RequiredColumns =
@@ -41,9 +40,9 @@ internal sealed class PackagingFileValidator(IAmazonS3 s3) : IPackagingFileValid
 
     private async Task<IEnumerable<string>> ReadColumnsAsync(StoredFile file, CancellationToken cancellationToken)
     {
-        using var stored = await s3.GetObjectAsync(file.S3Bucket, file.S3Key, cancellationToken);
+        await using var stored = await fileReader.OpenAsync(file, cancellationToken);
         // Skips the byte order mark that Excel adds.
-        using var reader = new StreamReader(stored.ResponseStream);
+        using var reader = new StreamReader(stored);
 
         var buffer = new char[MaxHeaderLength];
         var length = await reader.ReadBlockAsync(buffer, cancellationToken);
