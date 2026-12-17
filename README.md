@@ -439,6 +439,33 @@ To run one type, filter on its namespace: `dotnet test --filter "FullyQualifiedN
 Where a new test goes is in [CLAUDE.md](CLAUDE.md), "Testing". Checks against a deployed environment are not here:
 they are in waste-submit-journey-tests and waste-submit-performance-tests.
 
+### Security scan (OWASP ZAP)
+
+[zap-api-scan.yml](.github/workflows/zap-api-scan.yml) scans this API's v1 OpenAPI document with
+[OWASP ZAP](https://www.zaproxy.org/), the dynamic security testing (DAST) the EPR Test Strategy names, against this
+commit's build in Docker Compose on the runner. Never a CDP environment.
+
+| When | Scan |
+|---|---|
+| Every pull request to `main` | Passive: ZAP sends a request to each operation and checks the answers |
+| Nightly on `main` (02:30 UTC), and by hand on any branch (**Run workflow** on the Actions tab) | Passive, then ZAP's active scan (API-Minimal policy), which attacks each operation |
+
+The stack is [compose.yml](compose.yml) with [compose.zap.yml](compose.zap.yml): HTTPS in front of the API
+([compose/zap/Caddyfile](compose/zap/Caddyfile)), which ZAP scans, as CDP serves the API over HTTPS; Swagger on, the
+unpublished endpoints off, [waste-submit-stubs](https://github.com/DEFRA/waste-submit-stubs) in place of epr-common-data-api, the S3
+emulator for uploaded files, and `ZapScanner`, an API key client that exists only there. The scan itself is
+waste-submit-journey-tests' `run-api-scan` action ([its README, API scan](https://github.com/DEFRA/waste-submit-journey-tests#api-scan)).
+It fails on:
+
+- any High or Medium alert not accepted in waste-submit-journey-tests' `test/support/zap-api-accepted-alerts.js`;
+- a v1 operation that got no response other than 401, or a run with no 2xx at all, so a scan that never authenticated
+  can't pass.
+
+ZAP's HTML report and `zap-alerts.json` are on the run as the `zap-api-report-<profile>` artifact, pass or fail, with
+the stack's logs as `zap-api-scan-compose-logs`. A new published endpoint is scanned as soon as it's in the v1
+document; if it needs data to answer anything but 404, add that to the scan's setup in waste-submit-journey-tests
+(`test/support/zap-api-setup.js`).
+
 ### Performance Testing
 
 There is a performance test suite for this API located here:
@@ -453,7 +480,9 @@ This can be run within the CDP portal from here against the perf-test environmen
 Builds run in GitHub Actions, and deployments happen in the [CDP Portal](https://portal.cdp-int.defra.cloud).
 
 1. **Pull request to `main`.** [check-pull-request.yml](.github/workflows/check-pull-request.yml) runs `dotnet test`,
-   and [check-schema.yml](.github/workflows/check-schema.yml) checks the Liquibase changelog against Postgres.
+   [check-schema.yml](.github/workflows/check-schema.yml) checks the Liquibase changelog against Postgres, and
+   [zap-api-scan.yml](.github/workflows/zap-api-scan.yml) runs ZAP's passive scan of the API
+   ([Security scan](#security-scan-owasp-zap)). The same workflow runs the active scan nightly on `main`.
 2. **Merge to `main`.** [publish.yml](.github/workflows/publish.yml) runs CDP's build action. It builds the Docker image
    (which runs the tests again), tags the commit with a new version and pushes the image to CDP. Each merge bumps the
    minor version, for example `0.2.0` to `0.3.0`. Put `#major` or `#patch` in a commit message to bump that part

@@ -1,0 +1,62 @@
+# The stack OWASP ZAP scans (.github/workflows/zap-api-scan.yml), on top of compose.yml:
+#
+#   docker compose -f compose.yml -f compose.zap.yml up --build --wait
+#
+# - api-tls: HTTPS in front of the API (compose/zap/Caddyfile), which ZAP scans (https://api-tls:8443), as CDP serves
+#   the API over HTTPS.
+# - Swagger on, so the service serves /openapi/v1.json for ZAP to read. The unpublished endpoints off, as in production:
+#   ZAP scans what's published.
+# - waste-submit-stubs in place of epr-common-data-api, so the producer material totals have synthetic data to return
+#   (2023 is its small fixture set; see the stub's README).
+# - The S3 emulator's address, so the file content endpoint can read the scan's synthetic file.
+# - ZapScanner, an API key client that exists only here, with both scopes: the published POST endpoints need write.
+#   Synthetic values only; never a CDP client's secret.
+services:
+  api-tls:
+    image: caddy:2.10-alpine
+    volumes:
+      - ./compose/zap/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      your-backend:
+        condition: service_healthy
+    healthcheck:
+      # By its own name (the certificate's), connecting to itself.
+      test: ['CMD', 'curl', '-fsk', '--resolve', 'api-tls:8443:127.0.0.1', 'https://api-tls:8443/health']
+      interval: 3s
+      start_period: 5s
+      retries: 20
+    networks:
+      - cdp-tenant
+
+  waste-submit-stubs:
+    image: defradigital/waste-submit-stubs:${WASTE_SUBMIT_STUBS:-latest}
+    environment:
+      ASPNETCORE_URLS: http://+:8085
+    healthcheck:
+      test: ['CMD', 'curl', '-fs', 'http://localhost:8085/health']
+      interval: 3s
+      start_period: 5s
+      retries: 20
+    networks:
+      - cdp-tenant
+
+  your-backend:
+    depends_on:
+      waste-submit-stubs:
+        condition: service_healthy
+    environment:
+      Swagger__Enabled: true
+      UnpublishedEndpoints__Enabled: false
+      CommonDataApi__BaseUrl: http://waste-submit-stubs:8085/epr-common-data-api
+      # The S3 emulator (floci), for the uploaded file the file content endpoint reads. The scan's setup puts a
+      # synthetic file there.
+      Packaging__S3ServiceUrl: http://floci:4566
+      Acl__Clients__ZapScanner__Type: ApiKey
+      Acl__Clients__ZapScanner__Secret: zap-scanner-pwd
+      Acl__Clients__ZapScanner__Scopes__0: read
+      Acl__Clients__ZapScanner__Scopes__1: write
+    healthcheck:
+      test: ['CMD', 'curl', '-fs', 'http://localhost:8085/health']
+      interval: 3s
+      start_period: 10s
+      retries: 40
