@@ -13,7 +13,25 @@ public static class ObligationsEndpoints
     {
         var group = app.MapGroup("/packaging/{packagingYear:int}")
             .WithTags("Packaging")
-            .RequireAuthorization(PolicyNames.Read);
+            .RequireAuthorization(PolicyNames.Read)
+            .AddEndpointFilter(async (context, next) =>
+            {
+                // The provider caches answers for the same time, so a caller that caches as well sees nothing newer.
+                // The result is written after the filter returns, so the status is only known when the response starts.
+                var response = context.HttpContext.Response;
+                response.OnStarting(() =>
+                {
+                    if (response.StatusCode == StatusCodes.Status200OK)
+                        response.GetTypedHeaders().CacheControl = new()
+                        {
+                            Private = true,
+                            MaxAge = CommonDataApiApprovedSubmissionsProvider.CacheFor
+                        };
+                    return Task.CompletedTask;
+                });
+
+                return await next(context);
+            });
 
         // Both return approved submissions only; a status filter can be added later if needed.
         group.MapGet("/submitter-organisation/{submitterOrganisationId:guid}/producer-material-totals", GetProducerMaterialTotals)

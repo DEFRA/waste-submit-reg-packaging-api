@@ -194,6 +194,22 @@ public class ObligationsEndpointsTest
     [Theory]
     [InlineData("/packaging/2024/producer-material-totals-by-submitter")]
     [InlineData($"/packaging/2024/submitter-organisation/{DirectRegistrantId}/producer-material-totals")]
+    public async Task Callers_may_cache_the_answer_for_an_hour(string url)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var factory = CreateFactory();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.GetAsync(url, cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.Equal(TimeSpan.FromHours(1), response.Headers.CacheControl?.MaxAge);
+    }
+
+    [Theory]
+    [InlineData("/packaging/2024/producer-material-totals-by-submitter")]
+    [InlineData($"/packaging/2024/submitter-organisation/{DirectRegistrantId}/producer-material-totals")]
     public async Task Unauthenticated_request_is_refused(string url)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
