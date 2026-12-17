@@ -4,7 +4,8 @@ using WasteSubmitRegPackaging.Packaging.Domain;
 namespace WasteSubmitRegPackaging.Packaging.Infrastructure;
 
 /// <summary>
-/// Checks that the first line of a stored file has the required columns, in order. The rows aren't checked yet.
+/// Checks that the first line of a stored file has the required columns, in order, and that there is a row under it.
+/// What is in the rows isn't checked yet.
 /// </summary>
 internal sealed class PackagingFileValidator(IStoredFileReader fileReader) : IPackagingFileValidator
 {
@@ -26,28 +27,34 @@ internal sealed class PackagingFileValidator(IStoredFileReader fileReader) : IPa
         "ram_rag_rating"
     ];
 
-    // Far longer than the required header. A large file with no line breaks is never read into memory whole.
-    private const int MaxHeaderLength = 4096;
+    // Far longer than the required header and a row. A large file is never read into memory whole.
+    private const int MaxLengthRead = 4096;
 
     public async Task<PackagingFileCheck> CheckAsync(StoredFile file, CancellationToken cancellationToken)
     {
-        var columns = await ReadColumnsAsync(file, cancellationToken);
+        var lines = await ReadFirstLinesAsync(file, cancellationToken);
 
-        return columns.SequenceEqual(RequiredColumns)
+        return HasRequiredColumns(lines[0]) && HasData(lines)
             ? PackagingFileCheck.Passed
             : new PackagingFileCheck(ErrorCount: 1, WarningCount: 0);
     }
 
-    private async Task<IEnumerable<string>> ReadColumnsAsync(StoredFile file, CancellationToken cancellationToken)
+    private static bool HasRequiredColumns(string firstLine) =>
+        firstLine.Split(',').Select(column => column.Trim('"')).SequenceEqual(RequiredColumns);
+
+    // Check for rows that are blank or that only have commas.
+    private static bool HasData(string[] lines) =>
+        lines.Skip(1).Any(line => !string.IsNullOrWhiteSpace(line.Replace(",", "")));
+
+    private async Task<string[]> ReadFirstLinesAsync(StoredFile file, CancellationToken cancellationToken)
     {
         await using var stored = await fileReader.OpenAsync(file, cancellationToken);
-        // Skips the byte order mark that Excel adds.
+
         using var reader = new StreamReader(stored);
 
-        var buffer = new char[MaxHeaderLength];
+        var buffer = new char[MaxLengthRead];
         var length = await reader.ReadBlockAsync(buffer, cancellationToken);
-        var firstLine = new string(buffer, 0, length).Split('\r', '\n')[0];
 
-        return firstLine.Split(',').Select(column => column.Trim('"'));
+        return new string(buffer, 0, length).Split('\r', '\n');
     }
 }

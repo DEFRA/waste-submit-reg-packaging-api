@@ -10,17 +10,18 @@ public sealed class PackagingFileValidatorTest
 {
     // Written out, not taken from the validator, so a change to its list fails here.
     private const string Header =
-        "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
-        "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
-        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating";
+        "organisation_id,subsidiary_id,submission_period,packaging_activity,packaging_type,packaging_material," +
+        "packaging_material_subtype,packaging_material_weight,packaging_material_units," +
+        "transitional_packaging_units,from_country,to_country,ram_rag_rating";
 
-    private const string Row = "110001,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G";
+    private const string Row = "110001,,2025-H1,SO,HH,PL,Rigid,458,,,,,G";
 
     public static TheoryData<string> MatchingFiles => new()
     {
         $"{Header}\n{Row}\n",
         $"{Header}\r\n{Row}\r\n",
-        Header,
+        $"{Header}\n{Row}",
+        $"{Header}\n,,,,,,,,,,,,\n{Row}\n",
         $"﻿{Header}\n{Row}\n",
         $"\"{Header.Replace(",", "\",\"")}\"\n{Row}\n"
     };
@@ -37,14 +38,27 @@ public sealed class PackagingFileValidatorTest
         new string('x', 10_000)
     };
 
+    public static TheoryData<string> FilesWithNoRows => new()
+    {
+        Header,
+        $"{Header}\n",
+        $"{Header}\r\n\r\n  \r\n",
+        $"{Header}\n,,,,,,,,,,,,\n, ,,,,,,,,,,,\n"
+    };
+
     [Theory]
     [MemberData(nameof(MatchingFiles))]
-    public async Task A_file_whose_first_line_has_the_required_columns_passes(string content) =>
+    public async Task A_file_with_the_required_columns_and_a_row_passes(string content) =>
         Assert.Equal(PackagingFileCheck.Passed, await CheckAsync(content));
 
     [Theory]
     [MemberData(nameof(OtherFiles))]
     public async Task A_file_whose_first_line_is_anything_else_has_one_error(string content) =>
+        Assert.Equal(new PackagingFileCheck(ErrorCount: 1, WarningCount: 0), await CheckAsync(content));
+
+    [Theory]
+    [MemberData(nameof(FilesWithNoRows))]
+    public async Task A_file_with_the_required_columns_and_no_rows_has_one_error(string content) =>
         Assert.Equal(new PackagingFileCheck(ErrorCount: 1, WarningCount: 0), await CheckAsync(content));
 
     private static Task<PackagingFileCheck> CheckAsync(string content)

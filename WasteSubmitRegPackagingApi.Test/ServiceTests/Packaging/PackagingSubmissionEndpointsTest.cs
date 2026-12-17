@@ -656,7 +656,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
 
     private static ProducerUser NewProducer() => new(Guid.NewGuid(), Guid.NewGuid());
 
-    /// <param name="fileContent">What every stored file contains. By default, the required columns and no rows.</param>
+    /// <param name="fileContent">What every stored file contains. By default, the required columns and one row.</param>
     private WebApplicationFactory<Program> App(string? fileContent = null)
     {
         var settings = new Dictionary<string, string?>(PostgresSettings.For(database.ConnectionDetails))
@@ -664,7 +664,8 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             [$"Acl:Clients:{AclTestFactory.ClientId}:Scopes:1"] = "write"
         };
 
-        var content = Encoding.UTF8.GetBytes(fileContent ?? string.Join(',', PackagingFileValidator.RequiredColumns));
+        var content = Encoding.UTF8.GetBytes(
+            fileContent ?? $"{string.Join(',', PackagingFileValidator.RequiredColumns)}\n110001,,2025-H1,SO,HH,PL,Rigid,458,,,,,G\n");
         var s3 = Substitute.For<IAmazonS3>();
         s3.GetObjectAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => new GetObjectResponse { ResponseStream = new MemoryStream(content) });

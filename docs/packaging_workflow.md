@@ -224,15 +224,16 @@ Uploading  --the uploader rejected it--> Rejected
 - **A caller only ever waits.** While the file is `Uploading` or `Validating` the next step is `AwaitFileCheck`. The
   caller re-reads `GET /packaging/submissions/{id}` until the next step moves on, and doesn't need to know which of
   the two it is waiting for.
-- **Only the columns are checked today.** `PackagingFileValidator` reads the first line of the file from S3. If it isn't
-  exactly the required columns, in order, the file has one error and is `Invalid`. The rows aren't checked.
+- **Only the columns, and that there is a row, are checked today.** `PackagingFileValidator` reads the start of the file
+  from S3. If the first line isn't exactly the required columns, in order, or there are only blank lines or
+  lines of commas under it, the file has one error and is `Invalid`. What is in the rows isn't checked.
 - **The API doesn't say why a file is `Invalid`.** It returns `errorCount`, and nothing that says the columns were
-  wrong: see [Errors and warnings](#errors-and-warnings).
+  wrong or there were no rows: see [Errors and warnings](#errors-and-warnings).
 - **If the file can't be read from S3**, the callback fails with a 500 and the file stays `Validating`. The uploader
   sends the callback again, which runs the validation again.
 - **What starts validation today is a placeholder.** The callback endpoint calls `ValidatePackagingFile` straight
   after recording the scan result (one marked line in `PackagingSubmissionEndpoints.cs`), because the validator only
-  reads one line. So today a caller will rarely see `Validating`.
+  reads the start of the file. So today a caller will rarely see `Validating`.
 - **When the rows are validated:** delete that line and have a background worker call the same command for files that are
   `Validating`. No status, table or endpoint changes. The worker's own design (how it finds files, locking between
   instances, retries, a file that can't be read) is to be decided then, with the real validator in front of it.
@@ -269,7 +270,7 @@ screens are built, decide between:
 
 | | Today | Where it goes when built |
 |---|---|---|
-| Validating the file | `PackagingFileValidator` checks the columns, not the rows | Extend the class behind `IPackagingFileValidator` |
+| Validating the file | `PackagingFileValidator` checks the columns and that there is a row, not what is in the rows | Extend the class behind `IPackagingFileValidator` |
 | Starting validation | The callback endpoint calls `ValidatePackagingFile` | A background worker calls the same command |
 | The errors and warnings themselves | Not stored | See [Errors and warnings](#errors-and-warnings) |
 | The resubmission fee | Not worked out | `RecordPackagingResubmissionFeePayment`, through `IFeesApi`, from what the file says |
@@ -279,8 +280,8 @@ screens are built, decide between:
 | Is the regulator the right nation | Not checked | `RecordPackagingRegulatorDecision` |
 | Uploading while the regulator is deciding | Refused (409). EPR allows it | A team decision; `PackagingSubmission.StartFileUpload` |
 
-A first submission needs no switch to skip errors, warnings and payment: a file with the right columns has no errors or
-warnings, and a first submission has no fee step, so the next step after the upload is `SubmitToRegulator`.
+A first submission needs no switch to skip errors, warnings and payment: a file with the right columns and a row has no errors
+or warnings, and a first submission has no fee step, so the next step after the upload is `SubmitToRegulator`.
 
 ## Adding a step
 
