@@ -269,6 +269,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
         Assert.Equal("Invalid", file.GetProperty("status").GetString());
         Assert.Equal(1, file.GetProperty("errorCount").GetInt32());
+        Assert.Equal("REQUIRED_COLUMNS_MISSING", file.GetProperty("rejectionCode").GetString());
         Assert.Equal(0, file.GetProperty("warningCount").GetInt32());
 
         var submit = await SubmitAsync(client, upload);

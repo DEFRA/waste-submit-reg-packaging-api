@@ -54,12 +54,18 @@ public sealed class PackagingFileValidatorTest
     [Theory]
     [MemberData(nameof(OtherFiles))]
     public async Task A_file_whose_first_line_is_anything_else_has_one_error(string content) =>
-        Assert.Equal(new PackagingFileCheck(ErrorCount: 1, WarningCount: 0), await CheckAsync(content));
+        AssertFailed("REQUIRED_COLUMNS_MISSING", await CheckAsync(content));
 
     [Theory]
     [MemberData(nameof(FilesWithNoRows))]
     public async Task A_file_with_the_required_columns_and_no_rows_has_one_error(string content) =>
-        Assert.Equal(new PackagingFileCheck(ErrorCount: 1, WarningCount: 0), await CheckAsync(content));
+        AssertFailed("NO_DATA_ROWS", await CheckAsync(content));
+
+    private static void AssertFailed(string code, PackagingFileCheck check)
+    {
+        Assert.Equal((1, 0, code), (check.ErrorCount, check.WarningCount, check.RejectionCode));
+        Assert.NotNull(check.RejectionReason);
+    }
 
     private static Task<PackagingFileCheck> CheckAsync(string content)
     {

@@ -45,7 +45,8 @@ internal static class PackagingSubmissionEndpoints
             .WithDescription(
                 "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or " +
                 "validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader " +
-                "rejected has the uploader's error code in rejectionCode. A file whose result didn't come in time is " +
+                "rejected has the uploader's error code in rejectionCode. An Invalid file has REQUIRED_COLUMNS_MISSING " +
+                "or NO_DATA_ROWS there. A file whose result didn't come in time is " +
                 "Failed. latestFile is the newest upload a file was sent for. uploadReference is the reference the " +
                 "caller gave the uploader for the upload whose result was kept.")
             .RequireAuthorization(ModulePolicies.Read)

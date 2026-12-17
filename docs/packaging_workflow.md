@@ -227,8 +227,12 @@ Uploading  --the uploader rejected it--> Rejected
 - **Only the columns, and that there is a row, are checked today.** `PackagingFileValidator` reads the start of the file
   from S3. If the first line isn't exactly the required columns, in order, or there are only blank lines or
   lines of commas under it, the file has one error and is `Invalid`. What is in the rows isn't checked.
-- **The API doesn't say why a file is `Invalid`.** It returns `errorCount`, and nothing that says the columns were
-  wrong or there were no rows: see [Errors and warnings](#errors-and-warnings).
+- **`latestFile.rejectionCode` says why a file is `Invalid`**, in the same field and columns (`rejection_code`,
+  `rejection_reason`) as a file the uploader rejected. The status tells the two apart. A frontend shows its own text
+  for the code; the reason is stored and never returned. If both apply, it is the first.
+  - `REQUIRED_COLUMNS_MISSING`: the first line isn't exactly the required columns, in order. So it also covers
+    columns that are extra, renamed or in another order.
+  - `NO_DATA_ROWS`: the columns are right and there is no data under them.
 - **If the file can't be read from S3**, the callback fails with a 500 and the file stays `Validating`. The uploader
   sends the callback again, which runs the validation again.
 - **What starts validation today is a placeholder.** The callback endpoint calls `ValidatePackagingFile` straight
@@ -242,7 +246,8 @@ Uploading  --the uploader rejected it--> Rejected
 
 The result recorded on the file row is all the workflow needs: the next step depends on it.
 
-**Not decided: whether each error and warning is stored.** They are not stored today. When the error and warning
+**Not decided: whether each error and warning is stored.** Only the one code for a whole file that fails is stored
+today, on the file row. When the error and warning
 screens are built, decide between:
 
 - **Storing them** (one more table, written once per file by `ValidatePackagingFile`, capped as EPR caps at 1,000).
@@ -272,7 +277,7 @@ screens are built, decide between:
 |---|---|---|
 | Validating the file | `PackagingFileValidator` checks the columns and that there is a row, not what is in the rows | Extend the class behind `IPackagingFileValidator` |
 | Starting validation | The callback endpoint calls `ValidatePackagingFile` | A background worker calls the same command |
-| The errors and warnings themselves | Not stored | See [Errors and warnings](#errors-and-warnings) |
+| The errors and warnings themselves | Not stored, except the code for a whole file that fails | See [Errors and warnings](#errors-and-warnings) |
 | The resubmission fee | Not worked out | `RecordPackagingResubmissionFeePayment`, through `IFeesApi`, from what the file says |
 | The payment | A reference on the cycle | The payment table ported from epr-payment-service |
 | The resubmission reference number (`PEPR…`) | Not there | A column on the cycle, set when the cycle opens |

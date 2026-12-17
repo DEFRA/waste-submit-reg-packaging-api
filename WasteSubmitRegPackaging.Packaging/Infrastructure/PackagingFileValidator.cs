@@ -34,9 +34,10 @@ internal sealed class PackagingFileValidator(IStoredFileReader fileReader) : IPa
     {
         var lines = await ReadFirstLinesAsync(file, cancellationToken);
 
-        return HasRequiredColumns(lines[0]) && HasData(lines)
-            ? PackagingFileCheck.Passed
-            : new PackagingFileCheck(ErrorCount: 1, WarningCount: 0);
+        if (!HasRequiredColumns(lines[0]))
+            return PackagingFileCheck.RequiredColumnsMissing;
+
+        return HasData(lines) ? PackagingFileCheck.Passed : PackagingFileCheck.NoDataRows;
     }
 
     private static bool HasRequiredColumns(string firstLine) =>
