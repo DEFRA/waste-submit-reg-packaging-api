@@ -68,8 +68,8 @@ internal sealed record SubmissionCycleView(
 /// <param name="SentAt">When the file was sent to the CDP uploader. This is the time the file was uploaded.</param>
 /// <param name="RejectionCode">
 /// On a rejected file, the CDP uploader's code for why, for example <c>FILE_VIRUS</c>. Null when its report had no file.
-/// On an invalid file, why it failed validation: <c>REQUIRED_COLUMNS_MISSING</c>, <c>FILE_NOT_PARSABLE</c> or
-/// <c>NO_DATA_ROWS</c>.
+/// On an invalid file, EPR's error code for why it failed validation: <c>80</c> (the column headings aren't the
+/// expected ones, or the CSV can't be parsed) or <c>82</c> (no rows).
 /// </param>
 /// <param name="UploadReference">
 /// The reference the caller gave the CDP uploader for the upload whose result was kept. A caller that started an

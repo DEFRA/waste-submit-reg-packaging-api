@@ -32,15 +32,16 @@ internal enum PackagingDataColumnType
 internal sealed record PackagingDataColumn(string Name, PackagingDataColumnType Type);
 
 /// <summary>
-/// Reads a packaging data (POM) CSV file row by row, so a large file is never held in memory. The only thing it
-/// checks about a value is that a number column holds a whole number, because the database column is one.
-/// <see cref="PackagingFileValidator"/> uses it to check that a file can be parsed.
+/// Reads a packaging data (POM) CSV file row by row, so a large file is never held in memory.
+/// <see cref="ReadAsync"/> gives the values as the rows table holds them, so the only thing it checks about a value
+/// is that a number column holds a whole number. <see cref="ReadTextAsync"/> gives every value as text and checks
+/// none: <see cref="PackagingFileValidator"/> uses it to check that a file can be parsed.
 /// </summary>
 internal static class PackagingDataFile
 {
     /// <summary>
-    /// The file's columns. They are also the columns of <c>pkg_packaging_data_row</c>. The number columns are the
-    /// ones EPR's file rules require to be whole numbers.
+    /// The file's columns, in EPR's order. They are also the columns of <c>pkg_packaging_data_row</c>. The number
+    /// columns are the ones EPR's file rules require to be whole numbers.
     /// </summary>
     public static readonly IReadOnlyList<PackagingDataColumn> Columns =
     [
@@ -69,6 +70,23 @@ internal static class PackagingDataFile
     /// or a number column holds something that is not a whole number.
     /// </exception>
     public static async IAsyncEnumerable<PackagingDataRow> ReadAsync(
+        Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var row in ReadTextAsync(content, cancellationToken))
+        {
+            var values = new object?[Columns.Count];
+            for (var i = 0; i < Columns.Count; i++)
+                values[i] = row.Values[i] is string value ? Typed(value, Columns[i], row.RowNumber) : null;
+
+            yield return row with { Values = values };
+        }
+    }
+
+    /// <summary>The rows with every value as text, whatever its column's type. No value is checked.</summary>
+    /// <exception cref="InvalidDataException">
+    /// The file has no header, its header has none of the columns, or a quotation mark is out of place or never closed.
+    /// </exception>
+    public static async IAsyncEnumerable<PackagingDataRow> ReadTextAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var configuration = new CsvConfiguration(CultureInfo.InvariantCulture)
@@ -100,7 +118,7 @@ internal static class PackagingDataFile
             for (var i = 0; i < Columns.Count; i++)
             {
                 var value = present[i] ? csv.GetField(Columns[i].Name) : null;
-                values[i] = string.IsNullOrWhiteSpace(value) ? null : Typed(value, Columns[i], rowNumber);
+                values[i] = string.IsNullOrWhiteSpace(value) ? null : value;
             }
 
             yield return new PackagingDataRow(rowNumber, values);

@@ -235,7 +235,7 @@ public class PackagingSubmissionTest
         Validated(submission, file, PackagingFileCheck.NoDataRows);
 
         Assert.Equal(PackagingFileStatus.Invalid, file.Status);
-        Assert.Equal("NO_DATA_ROWS", file.RejectionCode);
+        Assert.Equal("82", file.RejectionCode);
         Assert.Equal(PackagingFileCheck.NoDataRows.RejectionReason, file.RejectionReason);
     }
 

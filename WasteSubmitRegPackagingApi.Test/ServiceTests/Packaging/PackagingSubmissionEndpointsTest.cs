@@ -282,9 +282,9 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     [Theory]
-    [InlineData("organisation_id,subsidiary_id\n100001,\n", "REQUIRED_COLUMNS_MISSING")]
-    [InlineData(Columns + "\n", "NO_DATA_ROWS")]
-    [InlineData(Columns + "\n100001,,2025-H2,SO,HH,PL,,12.5,,,,,R\n", "FILE_NOT_PARSABLE")]
+    [InlineData("organisation_id,subsidiary_id\n100001,\n", "80")]
+    [InlineData(Columns + "\n", "82")]
+    [InlineData(Columns + "\n100001,,L,2025-H2,SO,HH,P1,OT,\"Cork,,,2500,,,R\n", "80")]
     public async Task A_stored_file_that_fails_validation_says_why_and_cannot_be_submitted(string content, string rejectionCode)
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
@@ -740,14 +740,14 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     }
 
     private const string Columns =
-        "organisation_id,subsidiary_id,submission_period,packaging_activity,packaging_type,packaging_material," +
-        "packaging_material_subtype,packaging_material_weight,packaging_material_units," +
-        "transitional_packaging_units,from_country,to_country,ram_rag_rating";
+        "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
+        "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
+        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating";
 
     private const string Csv =
         Columns + "\n" +
-        "100001,,2025-H2,SO,HH,PL,,2500,,,,,R\n" +
-        "100001,SUB1,2025-H2,SO,HDC,GL,,12,3400,,EN,SC,\n";
+        "100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n" +
+        "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n";
 
     /// <summary>Stands in for S3: every file has the same content.</summary>
     private sealed class FakeFileStore(string content) : IPackagingFileStore

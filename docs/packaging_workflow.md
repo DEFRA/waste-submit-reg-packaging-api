@@ -240,17 +240,20 @@ Uploading  --the uploader rejected it--> Rejected
 
   | `latestFile.rejectionCode` | When |
   |---|---|
-  | `REQUIRED_COLUMNS_MISSING` | The first line isn't exactly the required columns, in order. So it also covers columns that are extra, renamed or in another order |
-  | `FILE_NOT_PARSABLE` | A row can't be parsed: a quotation mark is out of place or never closed, or a number column holds something other than a whole number |
-  | `NO_DATA_ROWS` | There are only blank lines, or lines of commas, under the columns |
+  | `80` | The first line isn't exactly the required columns, in order. So it also covers columns that are extra, renamed or in another order |
+  | `80` | The CSV can't be parsed: a quotation mark is out of place or never closed |
+  | `82` | There are only blank lines, or lines of commas, under the columns |
+
+- **The codes are EPR's**, from `ErrorCode` in epr-pom-func-submission-check-splitter, so a file fails here with the
+  code it has in EPR.
 
 - **The code is in the same field and columns** (`rejection_code`, `rejection_reason`) as for a file the uploader
   rejected. The status tells the two apart. A frontend shows its own text for the code; the reason is stored and
   never returned.
-- **The required columns are not all the columns the rows table has.** `organisation_size` and `packaging_class` aren't
-  asked for, and a file that has them is `REQUIRED_COLUMNS_MISSING`. They are null in `pkg_packaging_data_row`.
-- **Validation parses with the same reader that writes the submitted rows** (`PackagingDataFile`), so a file that
-  passes can be written. Whether the values are right, such as the codes and the period, isn't checked.
+- **The required columns are EPR's 15, in EPR's order** (`CsvDataRow` in the splitter). They are the columns of
+  `pkg_packaging_data_row`.
+- **No value is checked.** Validation reads every value as text. Whether the values are right, such as a whole
+  number, the codes and the period, is for the row rules, which report per row.
 - **Every environment that takes uploads needs read access to the packaging files bucket**, whether or not
   `Packaging:DataExtractionEnabled` is on. If the file can't be read from S3, the callback fails with a 500 and the
   file stays `Validating`. The uploader sends the callback again, which runs the validation again.
