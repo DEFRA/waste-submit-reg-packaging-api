@@ -23,13 +23,15 @@ namespace WasteSubmitRegPackagingApi.Obligations.Services;
 ///
 /// Each answer is cached in memory for <see cref="CacheFor"/>, as Synapse refreshes hourly (SUB-491). The call to
 /// epr-common-data-api can take up to 2 minutes in tst, longer than CDP's 60 second limit between services, so it
-/// does not stop when the caller gives up: it finishes and fills the cache, and the caller's retry is answered from
-/// it. Callers that arrive while it is still running wait for that same call rather than starting another.
+/// does not stop when the caller gives up: it finishes and fills the cache, and a later retry is answered from it.
+/// Callers that arrive while it is still running wait for that same call rather than starting another, so a retry
+/// that arrives before it finishes can be cut off too. The cache is per instance: a retry that reaches another
+/// instance starts its own call.
 /// </remarks>
 public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient, HybridCache cache) : IApprovedSubmissionsProvider
 {
-    /// <summary>How long an answer is cached, here and by callers (the endpoints' Cache-Control).</summary>
-    public static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
+    /// <summary>How long an answer is cached.</summary>
+    private static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
