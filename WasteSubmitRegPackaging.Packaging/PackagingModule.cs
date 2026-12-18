@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using WasteSubmitRegPackaging.Packaging.Application;
+using WasteSubmitRegPackaging.Packaging.Application.Validation;
 using WasteSubmitRegPackaging.Packaging.Domain;
 using WasteSubmitRegPackaging.Packaging.Endpoints;
 using WasteSubmitRegPackaging.Packaging.Infrastructure;
@@ -22,8 +23,8 @@ public static class PackagingModule
         services.AddScoped<IPackagingSubmissionRepository, PackagingSubmissionRepository>();
         services.AddOptions<PackagingOptions>().BindConfiguration("Packaging").ValidateDataAnnotations().ValidateOnStart();
 
-        // PLACEHOLDER: passes every file. Replace with the real validator when it is built.
-        services.AddScoped<IPackagingFileValidator, PlaceholderPackagingFileValidator>();
+        services.AddScoped<IPackagingFileValidator, PackagingFileValidator>();
+        services.AddHostedService<PackagingFileValidationWorker>();
         services.AddValidation();
 
         // Reading packaging files from S3, and writing the rows of submitted ones in the background.

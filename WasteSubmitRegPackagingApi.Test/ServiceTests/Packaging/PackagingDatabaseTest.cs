@@ -193,6 +193,41 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
         Assert.Equal(submitSavesFirst, loaded.Files.Single(f => f.Id == newUpload.Id).IsNotSent);
     }
 
+    /// <summary>The uploader can repeat its callback while the first is still being validated.</summary>
+    [Fact]
+    public async Task Two_requests_that_validate_the_same_file_record_its_issues_once()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        var submission = Started(NewProducer());
+        var fileId = submission.Files.Single().Id;
+        submission.RecordFileStored(submission.Files.Single(), new StoredFile("first.csv", "bucket", "upload/first"), s_now.AddMinutes(1));
+        await using (var context = CreateContext())
+        {
+            context.PackagingSubmissions.Add(submission);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var check = new PackagingFileCheck(1, 0)
+        {
+            Issues = [new PackagingFileIssue(PackagingIssueType.Error, "01", 1, "organisation_id")]
+        };
+        await using var firstContext = CreateContext();
+        await using var secondContext = CreateContext();
+        var repositories = new[] { new PackagingSubmissionRepository(firstContext), new PackagingSubmissionRepository(secondContext) };
+        foreach (var repository in repositories)
+        {
+            var loaded = (await repository.GetAsync(submission.Id, Ct))!;
+            Assert.True(loaded.RecordFileValidated(loaded.Files.Single(), check, s_now.AddMinutes(2)).IsSuccess);
+            repository.AddFileIssues(fileId, check.Issues);
+        }
+
+        Assert.True((await repositories[0].SaveChangesAsync(Ct)).IsSuccess);
+        Assert.Equal("packaging.concurrent_change", (await repositories[1].SaveChangesAsync(Ct)).Error?.Code);
+
+        await using var read = CreateContext();
+        Assert.Equal(1, await read.SubmissionFileIssues.CountAsync(issue => issue.SubmissionFileId == fileId, Ct));
+    }
+
     [Fact]
     public async Task A_submission_for_a_submission_period_that_does_not_exist_is_refused()
     {

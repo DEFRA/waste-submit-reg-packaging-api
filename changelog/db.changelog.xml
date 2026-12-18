@@ -37,5 +37,6 @@
     <include file="changes/submission-periods/0002-packaging-period-ids.xml" relativeToChangelogFile="true"/>
     <include file="changes/packaging/0007-submission-period-id.xml" relativeToChangelogFile="true"/>
     <include file="changes/packaging/0008-packaging-data-row.xml" relativeToChangelogFile="true"/>
+    <include file="changes/packaging/0009-submission-file-issue.xml" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

@@ -13,6 +13,8 @@ internal sealed class PackagingDbContext(DbContextOptions<PackagingDbContext> op
     public override string OutboxTableName => "pkg_outbox_message";
 
     public DbSet<PackagingSubmission> PackagingSubmissions => Set<PackagingSubmission>();
+
+    public DbSet<SubmissionFileIssue> SubmissionFileIssues => Set<SubmissionFileIssue>();
 }
 
 /// <summary>
@@ -81,6 +83,20 @@ internal sealed class PackagingSubmissionConfiguration : IEntityTypeConfiguratio
     }
 }
 
+/// <summary>Mapped on its own, not as part of the submission, so reading a submission doesn't load its files' issues.</summary>
+internal sealed class SubmissionFileIssueConfiguration : IEntityTypeConfiguration<SubmissionFileIssue>
+{
+    public void Configure(EntityTypeBuilder<SubmissionFileIssue> builder)
+    {
+        builder.ToTable("pkg_submission_file_issue");
+        builder.HasKey(i => new { i.SubmissionFileId, i.IssueNumber });
+        builder.Property(i => i.IssueNumber).ValueGeneratedNever();
+        builder.Property(i => i.IssueType).HasConversion<string>().HasMaxLength(20);
+        builder.Property(i => i.Code).HasMaxLength(10);
+        builder.Property(i => i.ColumnName).HasMaxLength(100);
+    }
+}
+
 internal sealed class PackagingSubmissionRepository(PackagingDbContext dbContext) : IPackagingSubmissionRepository
 {
     public Task<PackagingSubmission?> GetAsync(PackagingSubmissionId id, CancellationToken cancellationToken) =>
@@ -99,6 +115,10 @@ internal sealed class PackagingSubmissionRepository(PackagingDbContext dbContext
 
     public void Add(PackagingSubmission submission) => dbContext.PackagingSubmissions.Add(submission);
 
+    public void AddFileIssues(Guid fileId, IReadOnlyList<PackagingFileIssue> issues) =>
+        dbContext.SubmissionFileIssues.AddRange(
+            issues.Select((issue, index) => new SubmissionFileIssue(fileId, index + 1, issue)));
+
     public async Task<Result> SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
@@ -113,7 +133,8 @@ internal sealed class PackagingSubmissionRepository(PackagingDbContext dbContext
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             // Two first uploads for the same submitter and period raced. The unique index is the real guard, and the
-            // caller's retry finds the submission the other request created.
+            // caller's retry finds the submission the other request created. Or two requests validated the same file,
+            // and the other has already recorded what it found.
             return PackagingErrors.ConcurrentChange;
         }
     }

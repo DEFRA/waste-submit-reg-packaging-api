@@ -42,7 +42,10 @@ internal enum PackagingFileStatus
     /// </summary>
     Failed,
 
-    /// <summary>The uploader rejected it, for example for a virus. Nothing was stored.</summary>
+    /// <summary>
+    /// The uploader rejected it, for example for a virus, and nothing was stored. Or it was stored and couldn't be
+    /// read to validate it.
+    /// </summary>
     Rejected,
 
     /// <summary>Stored in S3 and waiting for validation, or being validated. Validation is a step of its own.</summary>
@@ -53,6 +56,16 @@ internal enum PackagingFileStatus
 
     /// <summary>Validated with no errors. It may have warnings.</summary>
     Valid
+}
+
+/// <summary>What an issue found by validation does to the file.</summary>
+internal enum PackagingIssueType
+{
+    /// <summary>Blocks the file: it can't be submitted.</summary>
+    Error,
+
+    /// <summary>Doesn't block the file.</summary>
+    Warning
 }
 
 /// <summary>

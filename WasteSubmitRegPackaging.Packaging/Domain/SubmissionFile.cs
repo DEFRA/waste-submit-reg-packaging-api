@@ -7,6 +7,13 @@ internal sealed record StoredFile(string FileName, string S3Bucket, string S3Key
 internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
 {
     public static readonly PackagingFileCheck Passed = new(0, 0);
+
+    /// <summary>What was found. A file with very many has only the first of them here, so this can be fewer than the counts.</summary>
+    public IReadOnlyList<PackagingFileIssue> Issues { get; init; } = [];
+
+    /// <summary>The file has no rows that can be checked: one error, about the whole file.</summary>
+    public static PackagingFileCheck Unreadable(string code) =>
+        new(1, 0) { Issues = [new PackagingFileIssue(PackagingIssueType.Error, code, RowNumber: null, ColumnName: null)] };
 }
 
 /// <summary>
@@ -29,6 +36,9 @@ internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
 /// </summary>
 internal sealed class SubmissionFile
 {
+    /// <summary>How many failed tries at validating a file there can be before it is given up.</summary>
+    internal const int MaxValidationAttempts = 5;
+
     private SubmissionFile()
     {
         // For EF Core.
@@ -98,6 +108,9 @@ internal sealed class SubmissionFile
 
     public DateTimeOffset? ValidatedAt { get; private set; }
 
+    /// <summary>How many tries at validating the file have failed, for example because it couldn't be fetched.</summary>
+    public int ValidationAttempts { get; private set; }
+
     /// <summary>The upload page was shown and no file has been sent for it.</summary>
     public bool IsNotSent => Status == PackagingFileStatus.Uploading && SentAt is null;
 
@@ -148,6 +161,21 @@ internal sealed class SubmissionFile
         WarningCount = check.WarningCount;
         Status = check.ErrorCount > 0 ? PackagingFileStatus.Invalid : PackagingFileStatus.Valid;
         ValidatedAt = now;
+    }
+
+    /// <summary>
+    /// A try at validating the file failed. After the last one the file is Rejected, with the uploader's own code for
+    /// a file it couldn't take, so a caller tells the user to upload it again.
+    /// </summary>
+    internal void RecordValidationFailed()
+    {
+        ValidationAttempts++;
+        if (ValidationAttempts < MaxValidationAttempts)
+            return;
+
+        Status = PackagingFileStatus.Rejected;
+        RejectionCode = "FILE_UPLOAD_FAILED";
+        RejectionReason = "The stored file could not be read to validate it";
     }
 
     internal void Reject(string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference)

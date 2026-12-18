@@ -207,13 +207,16 @@ A file row that is `Uploading` is at one of two stages, told apart by `sent_at`:
   its file was not the one kept, and it tells the user to upload again. Null when no reference was given.
   `PackagingSubmissionEndpointsTest` pins this down
   (`Two_files_posted_for_one_file_row_keep_the_first_to_report_and_say_which_upload_it_was`).
-- **The callback only records what the uploader said.** A stored file becomes `Validating`. It is not validated in
-  the callback: see [Validating a file](#validating-a-file).
+- **Recording the callback and validating the file are two commands.** The first records what the uploader said, and a
+  stored file becomes `Validating`. A background worker runs the second: see
+  [Validating a file](#validating-a-file).
 - The file name and its place in S3 arrive with the callback, not at step 1.
 - The user who uploaded is recorded at step 1, because the callback has none.
 - This API never calls the uploader. The frontend calls `/initiate`.
 - This API reads S3 and never writes to it: to give a producer the file they uploaded
-  (`GET /packaging/submissions/{id}/files/{fileId}/content`), and to write a submitted file's rows.
+  (`GET /packaging/submissions/{id}/files/{fileId}/content`), to validate a file, and to write a submitted file's
+  rows. **It needs read access to the packaging files bucket:** without it every upload is rejected after a few
+  tries.
 
 To confirm with the CDP team before relying on it: that the callback can reach this service in each environment, and
 that it sends no credentials.
@@ -226,6 +229,7 @@ state. A file can be large and has to be read from S3, so nothing assumes valida
 ```
 Uploading  --the uploader stored it-->   Validating  --validated-->  Valid | Invalid
 Uploading  --the uploader rejected it--> Rejected
+Validating --it can't be read-->         Rejected
 ```
 
 - **Two commands, because they are two events:**
@@ -235,24 +239,48 @@ Uploading  --the uploader rejected it--> Rejected
 - **A caller only ever waits.** While the file is `Uploading` or `Validating` the next step is `AwaitFileCheck`. The
   caller re-reads `GET /packaging/submissions/{id}` until the next step moves on, and doesn't need to know which of
   the two it is waiting for.
-- **What starts validation today is a placeholder.** The callback endpoint calls `ValidatePackagingFile` straight
-  after recording the scan result (one marked line in `PackagingSubmissionEndpoints.cs`), because the placeholder
-  validator is instant. So today a caller will rarely see `Validating`.
-- **When validation is real:** delete that line and have a background worker call the same command for files that are
-  `Validating`. No status, table or endpoint changes. The worker's own design (how it finds files, locking between
-  instances, retries, a file that can't be read) is to be decided then, with the real validator in front of it.
+- **A background worker runs validation, not the callback.** The uploader waits for each callback's answer before it
+  fetches more, and it is shared by every CDP service, so a slow answer holds up other services.
+- **What is waiting is not queued anywhere else.** A file that is `Validating` is the work to do.
+  `PackagingFileValidationWorker` looks every second (`Packaging:ValidationPollSeconds`) and runs
+  `ValidatePackagingFile` for each. A restart loses nothing.
+- **Several instances can run it.** The file's row is locked while it is validated, and the others pass over it.
+- **A file that can't be read** is tried 5 times (`validation_attempts`), logged each time, and then `Rejected` with
+  the uploader's code `FILE_UPLOAD_FAILED`, so the user is told to upload it again. Files that have failed go behind
+  those that haven't.
+- **It is always on.** Without it no upload could finish.
+
+### The rules
+
+They are in `Application/Validation/`, ported one at a time from `epr-pom-func-producer-validation`, with EPR's codes.
+
+| Code | Rule | Type |
+|---|---|---|
+| `01` | `organisation_id` is given, and is exactly 6 digits | Error |
+| `80` | The header has at least one packaging data column | Error, about the whole file |
+| `82` | The file has at least one row of data | Error, about the whole file |
+
+- **To port a rule about one row,** add a class in `Rules/` that implements `IPackagingRowRule`, and list it in
+  `PackagingRules`. A warning is the same with `IssueType` `Warning`.
+- **EPR's rules that look at several rows** (duplicates, one organisation size for the file) need a second kind of
+  rule, run after the rows. Add it with the first one.
+- **EPR's rules that are skipped when another has failed on the row** need to be told which have. Add that with the
+  first one.
+- `PackagingRowsValidator` is given a stream and returns what it found. It knows nothing of S3 or the database, so an
+  endpoint that only validates could use it as it is.
+- A row is an issue once for each rule it breaks.
 
 ### Errors and warnings
 
-The result recorded on the file row is all the workflow needs: the next step depends on it.
+The counts recorded on the file row are all the workflow needs: the next step depends on them. Any error makes the
+file `Invalid`, and the next step `FixErrors`.
 
-**Not decided: whether each error and warning is stored.** They are not stored today. When the error and warning
-screens are built, decide between:
+Each issue is a row of `pkg_submission_file_issue`: its type, code, row and column. It is saved in one transaction
+with the counts. **At most 1,000 errors and 1,000 warnings are kept for a file** (EPR's limit); the counts are the
+full numbers. The value that was wrong isn't copied: it is in the file, at that row and column. Nothing returns the
+issues yet.
 
-- **Storing them** (one more table, written once per file by `ValidatePackagingFile`, capped as EPR caps at 1,000).
-  The screens can page through them, the user can come back tomorrow, and the file is read from S3 once.
-- **Returning them without storing.** This doesn't fit asynchronous validation: there is no request to return them
-  in, so the file would have to be read and validated again for each page.
+Every upload keeps its own file row and issues, so they are the record of what was checked, when, and the result.
 
 ## Writing the submitted file's rows
 
@@ -275,7 +303,7 @@ background, because a file can be large.
   as `text`. An empty value is null. Nothing else is checked: that belongs with validation.
 - **A file that can't be read or written** is tried 5 times (`data_extract_attempts`), logged each time, and then
   left. That includes a file with something other than a whole number in a number column, such as `12.5` or
-  `1,250`. The submission is unaffected. Today that can happen, because the placeholder validator passes any file.
+  `1,250`. The submission is unaffected. Today that can happen, because only `organisation_id` is validated.
 - Nothing in the view or `NextStep()` depends on it: it is not a producer's step.
 
 ## Resubmission and the fee step
@@ -298,9 +326,8 @@ background, because a file can be large.
 
 | | Today | Where it goes when built |
 |---|---|---|
-| Validating the file | `PlaceholderPackagingFileValidator` passes every file | Replace the class behind `IPackagingFileValidator` |
-| Starting validation | The callback endpoint calls `ValidatePackagingFile` | A background worker calls the same command |
-| The errors and warnings themselves | Not stored | See [Errors and warnings](#errors-and-warnings) |
+| Validating the file | Only `organisation_id` is checked | A class for each of EPR's other rules: see [The rules](#the-rules) |
+| The errors and warnings themselves | Stored, not returned | An endpoint for the error screens |
 | Telling anyone the rows are written, or couldn't be | Logged only | A team decision: a status for regulators, or an alert |
 | The resubmission fee | Not worked out | `RecordPackagingResubmissionFeePayment`, through `IFeesApi`, from what the file says |
 | The payment | A reference on the cycle | The payment table ported from epr-payment-service |
@@ -309,7 +336,7 @@ background, because a file can be large.
 | Is the regulator the right nation | Not checked | `RecordPackagingRegulatorDecision` |
 | Uploading while the regulator is deciding | Refused (409). EPR allows it | A team decision; `PackagingSubmission.StartFileUpload` |
 
-A first submission needs no switch to skip errors, warnings and payment: the placeholder passes every file, and a
+A first submission needs no switch to skip errors, warnings and payment: warnings don't block, and a
 first submission has no fee step, so the next step after the upload is `SubmitToRegulator`.
 
 ## Adding a step

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Packaging module (pkg_*): what validating an uploaded file found wrong with it.
+
+  pkg_submission_file_issue   One row per issue, written with the file's error_count and warning_count. At most 1,000
+                              errors and 1,000 warnings are kept for a file; the counts are the full numbers. A file
+                              that passed has none. See docs/packaging_workflow.md.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="packaging-0012-submission-file-issue" author="waste-submit-reg">
+        <sql>
+            CREATE TABLE pkg_submission_file_issue (
+                submission_file_id uuid         NOT NULL CONSTRAINT fk_pkg_submission_file_issue_file
+                    REFERENCES pkg_submission_file (id),
+                -- The issue's place among the file's, from 1.
+                issue_number       integer      NOT NULL,
+                -- An Error blocks the file. A Warning doesn't.
+                issue_type         varchar(20)  NOT NULL CONSTRAINT ck_pkg_submission_file_issue_type
+                    CHECK (issue_type IN ('Error', 'Warning')),
+                -- EPR's code for the rule that was broken, for example 01.
+                code               varchar(10)  NOT NULL,
+                -- As pkg_packaging_data_row: 1 is the first row after the header. Null when it is about the whole file.
+                row_number         integer,
+                column_name        varchar(100),
+                CONSTRAINT pk_pkg_submission_file_issue PRIMARY KEY (submission_file_id, issue_number)
+            );
+        </sql>
+    </changeSet>
+
+    <changeSet id="packaging-0013-file-validation-attempts" author="waste-submit-reg">
+        <sql>
+            -- Failed tries at validating the file, so one that can't be read is given up after a few.
+            ALTER TABLE pkg_submission_file
+                ADD COLUMN validation_attempts integer NOT NULL DEFAULT 0;
+
+            -- What the worker looks for.
+            CREATE INDEX ix_pkg_submission_file_to_validate
+                ON pkg_submission_file (validation_attempts, scanned_at) WHERE status = 'Validating';
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>
