@@ -228,6 +228,18 @@ public class PackagingSubmissionTest
     }
 
     [Fact]
+    public void A_file_that_fails_validation_keeps_the_code_and_the_reason()
+    {
+        var submission = Started(out var file);
+
+        Validated(submission, file, PackagingFileCheck.NoDataRows);
+
+        Assert.Equal(PackagingFileStatus.Invalid, file.Status);
+        Assert.Equal("NO_DATA_ROWS", file.RejectionCode);
+        Assert.Equal(PackagingFileCheck.NoDataRows.RejectionReason, file.RejectionReason);
+    }
+
+    [Fact]
     public void A_file_with_only_warnings_is_valid()
     {
         var submission = Started(out var file);

@@ -22,11 +22,10 @@ public static class PackagingModule
         services.AddScoped<IPackagingSubmissionRepository, PackagingSubmissionRepository>();
         services.AddOptions<PackagingOptions>().BindConfiguration("Packaging").ValidateDataAnnotations().ValidateOnStart();
 
-        // PLACEHOLDER: passes every file. Replace with the real validator when it is built.
-        services.AddScoped<IPackagingFileValidator, PlaceholderPackagingFileValidator>();
+        services.AddScoped<IPackagingFileValidator, PackagingFileValidator>();
         services.AddValidation();
 
-        // Reading packaging files from S3, and writing the rows of submitted ones in the background.
+        // Reading packaging files from S3, to validate and download them, and writing the rows of submitted ones in the background.
         services.TryAddSingleton(CreateS3Client);
         services.AddScoped<IPackagingFileStore, S3PackagingFileStore>();
         services.AddScoped<IPackagingDataRowWriter, PackagingDataRowWriter>();
