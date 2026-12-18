@@ -130,7 +130,7 @@ Environment variables use `__` for nesting, so `Postgres__Host` sets `Postgres:H
 | `Postgres__ConnectTimeoutSeconds`, `Postgres__CommandTimeoutSeconds` | How long to wait to open a connection, and how long one query may run | `15` and `30` (Npgsql's defaults), from `appsettings.json` |
 | `Swagger__Enabled` | Serve Swagger and the OpenAPI document | `true` in dev and test only |
 | `CommonDataApi__BaseUrl` | epr-common-data-api's base address. **Required**: the service will not start without it | Set per environment in cdp-app-config, once the cross-platform networking (Squid ACL, auth) is in place |
-| `CommonDataApi__TotalRequestTimeout__Timeout`, `CommonDataApi__AttemptTimeout__Timeout`, `CommonDataApi__Retry__*` | Resilience for calls to epr-common-data-api, the same pipeline Manage Obligations uses: an overall timeout, retries, and a timeout per attempt | `00:03:10` overall, `00:01:00` per attempt, 2 retries with exponential backoff, from `appsettings.json`. See [Timeouts](#timeouts) |
+| `CommonDataApi__TotalRequestTimeout__Timeout`, `CommonDataApi__AttemptTimeout__Timeout`, `CommonDataApi__Retry__*` | Resilience for calls to epr-common-data-api, the same pipeline Manage Obligations uses: an overall timeout, retries, and a timeout per attempt | `00:06:10` overall, `00:03:00` per attempt, 1 retry with exponential backoff, from `appsettings.json`. See [Timeouts](#timeouts) |
 
 A change in cdp-app-config does nothing until the service is redeployed from the CDP Portal.
 
@@ -145,12 +145,25 @@ The resilience pipeline's timeouts cover the wait for epr-common-data-api's resp
 set to the same overall timeout, so a response whose body never finishes is cut off too. Manage Obligations leaves it
 infinite, which leaves that case without a timeout.
 
-A call to epr-common-data-api gets up to 3 attempts (the first and 2 retries), each with up to 60 seconds to return
-its response headers. The overall timeout is 3 minutes 10 seconds: the 3 attempts' 3 minutes, plus room for the
-backoff between them (about 0.2 and 0.4 seconds, with jitter), so it never cuts the last attempt short. A test checks
-the overall timeout stays longer than all the attempts together. To change the attempt timeout or the number of
-retries, change the overall timeout with it. A caller of this API that gives up sooner gets no 504; the request log
-records it as 499.
+A call to epr-common-data-api gets up to 2 attempts (the first and 1 retry), each with up to 3 minutes to return its
+response headers. The overall timeout is 6 minutes 10 seconds: the 2 attempts' 6 minutes, plus room for the backoff
+between them (about 0.2 seconds, with jitter), so it never cuts the last attempt short. A test checks the overall
+timeout stays longer than all the attempts together. To change the attempt timeout or the number of retries, change
+the overall timeout with it.
+
+These are longer than CDP's 60 second limit between services on purpose (SUB-491). epr-common-data-api can take up to
+2 minutes in tst, so a caller such as Manage Obligations is cut off before the answer arrives. The call is not tied to
+the caller's request: it carries on, and its answer is cached in memory for an hour (Synapse refreshes hourly), so a
+later retry is answered from the cache. Callers that arrive while it is still running wait for that same call, so a
+retry that arrives before it finishes can be cut off too: for a 2 minute call and a caller that retries straight
+away, it is the third attempt that is answered from the cache. With 60 seconds per attempt a 2 minute call would be stopped every time and nothing would
+be cached. 3 minutes stays under the roughly 230 second limit Azure App Service puts on epr-common-data-api's requests,
+and one retry puts at most two long queries on Synapse.
+
+The cache is per instance. A retry that reaches another instance of this service starts its own call, so with more
+than one instance a caller may need more retries before one is answered from the cache.
+
+A caller of this API that gives up sooner gets no 504; the request log records it as 499.
 
 ## Postgres
 
