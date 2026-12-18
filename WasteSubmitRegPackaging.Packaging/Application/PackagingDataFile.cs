@@ -32,15 +32,16 @@ internal enum PackagingDataColumnType
 internal sealed record PackagingDataColumn(string Name, PackagingDataColumnType Type);
 
 /// <summary>
-/// Reads a packaging data (POM) CSV file row by row, so a large file is never held in memory. The only thing it
-/// checks about a value is that a number column holds a whole number, because the database column is one:
-/// validating the file is a step of its own.
+/// Reads a packaging data (POM) CSV file row by row, so a large file is never held in memory.
+/// <see cref="ReadAsync"/> gives the values as the rows table holds them, so the only thing it checks about a value
+/// is that a number column holds a whole number. <see cref="ReadTextAsync"/> gives every value as text and checks
+/// none: <see cref="PackagingFileValidator"/> uses it to check that a file can be parsed.
 /// </summary>
 internal static class PackagingDataFile
 {
     /// <summary>
-    /// The file's columns. They are also the columns of <c>pkg_packaging_data_row</c>. The number columns are the
-    /// ones EPR's file rules require to be whole numbers.
+    /// The file's columns, in EPR's order. They are also the columns of <c>pkg_packaging_data_row</c>. The number
+    /// columns are the ones EPR's file rules require to be whole numbers.
     /// </summary>
     public static readonly IReadOnlyList<PackagingDataColumn> Columns =
     [
@@ -61,24 +62,45 @@ internal static class PackagingDataFile
         new("ram_rag_rating", PackagingDataColumnType.Text)
     ];
 
+    // Far longer than any value. A quotation mark that is never closed makes the rest of the file one value.
+    private const int MaxValueLength = 10_000;
+
     /// <exception cref="InvalidDataException">
-    /// The file has no header, its header has none of the columns, or a number column holds something that is not
-    /// a whole number.
+    /// The file has no header, its header has none of the columns, a quotation mark is out of place or never closed,
+    /// or a number column holds something that is not a whole number.
     /// </exception>
     public static async IAsyncEnumerable<PackagingDataRow> ReadAsync(
+        Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var row in ReadTextAsync(content, cancellationToken))
+        {
+            var values = new object?[Columns.Count];
+            for (var i = 0; i < Columns.Count; i++)
+                values[i] = row.Values[i] is string value ? Typed(value, Columns[i], row.RowNumber) : null;
+
+            yield return row with { Values = values };
+        }
+    }
+
+    /// <summary>The rows with every value as text, whatever its column's type. No value is checked.</summary>
+    /// <exception cref="InvalidDataException">
+    /// The file has no header, its header has none of the columns, or a quotation mark is out of place or never closed.
+    /// </exception>
+    public static async IAsyncEnumerable<PackagingDataRow> ReadTextAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var configuration = new CsvConfiguration(CultureInfo.InvariantCulture)
         {
             PrepareHeaderForMatch = args => args.Header.Trim().ToLowerInvariant(),
             MissingFieldFound = null,
-            BadDataFound = null
+            BadDataFound = _ => throw BadQuotes(),
+            MaxFieldSize = MaxValueLength
         };
 
         using var reader = new StreamReader(content);
         using var csv = new CsvReader(reader, configuration);
 
-        if (!await csv.ReadAsync() || !csv.ReadHeader())
+        if (!await ReadRowAsync(csv) || !csv.ReadHeader())
             throw new InvalidDataException("The packaging file is empty.");
 
         var header = csv.HeaderRecord!.Select(name => name.Trim().ToLowerInvariant()).ToHashSet();
@@ -87,7 +109,7 @@ internal static class PackagingDataFile
             throw new InvalidDataException("The packaging file's header has none of the packaging data columns.");
 
         var rowNumber = 0;
-        while (await csv.ReadAsync())
+        while (await ReadRowAsync(csv))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -96,12 +118,27 @@ internal static class PackagingDataFile
             for (var i = 0; i < Columns.Count; i++)
             {
                 var value = present[i] ? csv.GetField(Columns[i].Name) : null;
-                values[i] = string.IsNullOrEmpty(value) ? null : Typed(value, Columns[i], rowNumber);
+                values[i] = string.IsNullOrWhiteSpace(value) ? null : value;
             }
 
             yield return new PackagingDataRow(rowNumber, values);
         }
     }
+
+    private static async Task<bool> ReadRowAsync(CsvReader csv)
+    {
+        try
+        {
+            return await csv.ReadAsync();
+        }
+        catch (MaxFieldSizeException)
+        {
+            throw BadQuotes();
+        }
+    }
+
+    private static InvalidDataException BadQuotes() =>
+        new("The packaging file has a quotation mark that is out of place or never closed.");
 
     // Whole numbers as EPR's file rules read them: digits with an optional sign, so no decimals and no separators.
     private static object Typed(string value, PackagingDataColumn column, int rowNumber)

@@ -18,8 +18,8 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Packaging;
 
 /// <summary>
 /// The packaging workflow called over HTTP, as the frontend, the CDP uploader and the regulator frontend would, through
-/// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Only S3 is substituted,
-/// in the tests that read a file.
+/// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Only S3 is substituted:
+/// every stored file has the same content.
 /// Each test uses its own organisation, so they don't share a submission. Needs Docker; skips without it.
 /// </summary>
 public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
@@ -67,7 +67,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             Assert.Equal("Uploading", waiting.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
         }
 
-        // The uploader reports the file stored, which starts validation. The placeholder validator passes it at once.
+        // The uploader reports the file stored, which starts validation. Its content is right, so it passes.
         Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
 
         using (var checkedFile = await Json(await client.GetAsync(Tile(producer), Ct)))
@@ -279,6 +279,31 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal(
             rejectionCode is null ? "SubmitToRegulator" : "UploadFile",
             body.RootElement.GetProperty("nextStep").GetString());
+    }
+
+    [Theory]
+    [InlineData("organisation_id,subsidiary_id\n100001,\n", "80")]
+    [InlineData(Columns + "\n", "82")]
+    [InlineData(Columns + "\n100001,,L,2025-H2,SO,HH,P1,OT,\"Cork,,,2500,,,R\n", "80")]
+    public async Task A_stored_file_that_fails_validation_says_why_and_cannot_be_submitted(string content, string rejectionCode)
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(content));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal("FixErrors", body.RootElement.GetProperty("nextStep").GetString());
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        Assert.Equal("Invalid", file.GetProperty("status").GetString());
+        Assert.Equal(rejectionCode, file.GetProperty("rejectionCode").GetString());
+        Assert.Equal(1, file.GetProperty("errorCount").GetInt32());
+        Assert.Equal(0, file.GetProperty("warningCount").GetInt32());
+
+        var submit = await SubmitAsync(client, upload);
+        Assert.Equal(HttpStatusCode.Conflict, submit.StatusCode);
+        Assert.Equal("packaging.step_not_available", await Code(submit));
     }
 
     [Fact]
@@ -687,8 +712,8 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal(2, (await DataRowsAsync(upload.FileId)).Count);
     }
 
-    // The second is a packaging file whose second row has a weight that is not a whole number: its first row is not
-    // kept either.
+    // Validation refuses a file like these, so what is in S3 changes after it. The second is a packaging file whose
+    // second row has a weight that is not a whole number: its first row is not kept either.
     [Theory]
     [InlineData("name,address\nA Producer,1 High Street\n")]
     [InlineData(
@@ -696,11 +721,13 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     public async Task A_submitted_file_that_cannot_be_written_is_tried_a_few_times_and_then_left(string content)
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App(new FakeFileStore(content));
+        var fileStore = new FakeFileStore(Csv);
+        await using var app = App(fileStore);
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);
         Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, upload)).StatusCode);
+        fileStore.Content = content;
 
         await RunWorkerAsync(app);
 
@@ -712,21 +739,26 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal("SubmittedToRegulator", body.RootElement.GetProperty("status").GetString());
     }
 
-    private const string Csv =
+    private const string Columns =
         "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
         "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
-        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating\n" +
+        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating";
+
+    private const string Csv =
+        Columns + "\n" +
         "100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n" +
         "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n";
 
     /// <summary>Stands in for S3: every file has the same content.</summary>
     private sealed class FakeFileStore(string content) : IPackagingFileStore
     {
+        public string Content { get; set; } = content;
+
         public Task<Stream> OpenReadAsync(StoredFile file, CancellationToken cancellationToken) =>
-            Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(content)));
+            Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Content)));
     }
 
-    /// <summary>An upload the uploader has stored and the placeholder validator has passed: ready to submit.</summary>
+    /// <summary>An upload the uploader has stored and validation has passed: ready to submit.</summary>
     private static async Task<Upload> CheckedUploadAsync(
         WebApplicationFactory<Program> app, HttpClient client, ProducerUser producer)
     {
@@ -869,6 +901,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
 
     private static ProducerUser NewProducer() => new(Guid.NewGuid(), Guid.NewGuid());
 
+    /// <param name="fileStore">What stands in for S3. By default, every file is one that passes validation.</param>
     private WebApplicationFactory<Program> App(IPackagingFileStore? fileStore = null)
     {
         var settings = new Dictionary<string, string?>(PostgresSettings.For(database.ConnectionDetails))
@@ -876,11 +909,8 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             [$"Acl:Clients:{AclTestFactory.ClientId}:Scopes:1"] = "write"
         };
 
-        var app = new AclTestFactory(settings);
-        return fileStore is null
-            ? app
-            : app.WithWebHostBuilder(builder => builder.ConfigureTestServices(
-                services => services.Replace(ServiceDescriptor.Scoped(_ => fileStore))));
+        return new AclTestFactory(settings).WithWebHostBuilder(builder => builder.ConfigureTestServices(
+            services => services.Replace(ServiceDescriptor.Scoped(_ => fileStore ?? new FakeFileStore(Csv)))));
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> app, ProducerUser producer) => Client(app, new Dictionary<string, string>

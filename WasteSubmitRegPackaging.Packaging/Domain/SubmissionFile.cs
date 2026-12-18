@@ -4,9 +4,32 @@ namespace WasteSubmitRegPackaging.Packaging.Domain;
 internal sealed record StoredFile(string FileName, string S3Bucket, string S3Key);
 
 /// <summary>The result of validating a stored file. A file with any errors can't be submitted; warnings don't block.</summary>
-internal sealed record PackagingFileCheck(int ErrorCount, int WarningCount)
+/// <param name="RejectionCode">
+/// A stable code for why the whole file failed: EPR's error code for it, so a file fails here with the code it has in
+/// EPR. Null when it didn't.
+/// </param>
+/// <param name="RejectionReason">The same in words. For the record, not for showing to a user.</param>
+internal sealed record PackagingFileCheck(
+    int ErrorCount, int WarningCount, string? RejectionCode = null, string? RejectionReason = null)
 {
     public static readonly PackagingFileCheck Passed = new(0, 0);
+
+    /// <summary>EPR's code for a file whose header isn't the expected columns, or whose CSV can't be parsed.</summary>
+    public const string CsvNotParsableCode = "80";
+
+    /// <summary>EPR's code for a file with no rows.</summary>
+    public const string NoDataRowsCode = "82";
+
+    /// <summary>The file's first line isn't the required columns, in order.</summary>
+    public static readonly PackagingFileCheck RequiredColumnsMissing = new(
+        1, 0, CsvNotParsableCode, "The first line isn't the required columns, in order.");
+
+    /// <summary>The file has the required columns and no data under them.</summary>
+    public static readonly PackagingFileCheck NoDataRows = new(
+        1, 0, NoDataRowsCode, "There are no rows of data under the columns.");
+
+    /// <summary>The file has the required columns, and its CSV can't be parsed: a quotation mark is out of place.</summary>
+    public static PackagingFileCheck NotParsable(string reason) => new(1, 0, CsvNotParsableCode, reason);
 }
 
 /// <summary>
@@ -61,12 +84,13 @@ internal sealed class SubmissionFile
     public string? S3Key { get; private set; }
 
     /// <summary>
-    /// The uploader's stable code for why it rejected the file, for example <c>FILE_VIRUS</c>. A frontend shows its
-    /// own text for it. Null on a rejected file means the uploader's report had no file in it.
+    /// The stable code for why the file can't be used. On a Rejected file it is the uploader's, for example
+    /// <c>FILE_VIRUS</c>, or null if its report had no file in it. On an Invalid file it is validation's, for example
+    /// <c>82</c>. A frontend shows its own text for it.
     /// </summary>
     public string? RejectionCode { get; private set; }
 
-    /// <summary>Why the uploader rejected the file, in its words. For the record, not for showing to a user.</summary>
+    /// <summary>Why the file was rejected or is invalid, in words. For the record, not for showing to a user.</summary>
     public string? RejectionReason { get; private set; }
 
     /// <summary>
@@ -146,6 +170,8 @@ internal sealed class SubmissionFile
     {
         ErrorCount = check.ErrorCount;
         WarningCount = check.WarningCount;
+        RejectionCode = check.RejectionCode;
+        RejectionReason = check.RejectionReason;
         Status = check.ErrorCount > 0 ? PackagingFileStatus.Invalid : PackagingFileStatus.Valid;
         ValidatedAt = now;
     }
