@@ -284,12 +284,14 @@ Then every row is checked against the rules. They are in `Application/Validation
 
 | Code | Rule | Type |
 |---|---|---|
-| `01` | `organisation_id` is 6 characters that read as a whole number | Error |
+| `01` | `organisation_id` is exactly 6 digits | Error |
 
 - **The values are read as text.** A rule says whether a value is right, such as a whole number, a code or the
   period, and reports the rows where it isn't.
-- **A rule is EPR's rule exactly**, so a file gets an error here on the rows it gets it on in EPR. Rule 01 takes
-  `+12345` and a space with 5 digits, because EPR's `ProducerIdValidator` does.
+- **A file that fails in EPR fails here.** A rule is EPR's rule, with one exception so far: rule 01 is stricter
+  than EPR's `ProducerIdValidator`, which also takes `+12345` and a space with 5 digits. EPR fails those files
+  earlier, because the id has to be the organisation's own reference number (its code 56). That check isn't here
+  yet, so rule 01 stops them.
 - **To port a rule about one row,** add a class in `Rules/` that implements `IPackagingRowRule`, and list it in
   `PackagingRules`. A warning is the same with `IssueType` `Warning`.
 - **EPR's rules that look at several rows** (duplicates, one organisation size for the file) need a second kind of

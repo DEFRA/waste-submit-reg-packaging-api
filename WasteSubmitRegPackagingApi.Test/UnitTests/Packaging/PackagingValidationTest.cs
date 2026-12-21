@@ -13,12 +13,7 @@ public sealed class PackagingValidationTest
     [Theory]
     [InlineData("100001")]
     [InlineData("000111")]
-    // EPR takes any 6 characters that read as a whole number, so these pass there and here.
-    [InlineData(" 12345")]
-    [InlineData("12345 ")]
-    [InlineData("+12345")]
-    [InlineData("-12345")]
-    public void An_organisation_id_of_6_characters_that_read_as_a_whole_number_passes(string organisationId) =>
+    public void An_organisation_id_of_6_digits_passes(string organisationId) =>
         Assert.False(new OrganisationIdRule().IsBrokenBy(Row(organisationId)));
 
     [Theory]
@@ -31,6 +26,11 @@ public sealed class PackagingValidationTest
     [InlineData("10000A")]
     [InlineData("12 456")]
     [InlineData("1234.5")]
+    // EPR's rule 01 takes these, but EPR fails the file earlier, with its code 56, which isn't checked here yet.
+    [InlineData(" 12345")]
+    [InlineData("12345 ")]
+    [InlineData("+12345")]
+    [InlineData("-12345")]
     [InlineData("\u0661\u0662\u0663\u0664\u0665\u0666")] // Arabic-Indic digits
     public void An_organisation_id_that_is_anything_else_fails(string? organisationId) =>
         Assert.True(new OrganisationIdRule().IsBrokenBy(Row(organisationId)));
