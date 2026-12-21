@@ -243,7 +243,8 @@ Validating --it can't be read-->         Rejected
 - **What is waiting is not queued anywhere else.** A file that is `Validating` is the work to do.
   `PackagingFileValidationWorker` looks every second (`Packaging:ValidationPollSeconds`) and runs
   `ValidatePackagingFile` for each. A restart loses nothing.
-- **Several instances can run it.** The file's row is locked while it is validated, and the others pass over it.
+- **Several instances can run it.** The file's row is locked while it is validated, and the others pass over it. A
+  failed try is counted under the same lock, so it can't overwrite a result another instance has just saved.
 - **A file that can't be read** is tried 5 times (`validation_attempts`), logged each time, and then `Rejected` with
   the uploader's code `FILE_UPLOAD_FAILED`, so the user is told to upload it again. Files that have failed go behind
   those that haven't.

@@ -35,6 +35,11 @@ public sealed class PackagingValidationTest
     public void An_organisation_id_that_is_anything_else_fails(string? organisationId) =>
         Assert.True(new OrganisationIdRule().IsBrokenBy(Row(organisationId)));
 
+    // A file's issues are stored one row per code, so two rules with one code couldn't both be saved.
+    [Fact]
+    public void No_two_rules_have_the_same_code() =>
+        Assert.Equal(PackagingRules.RowRules.Count, PackagingRules.RowRules.Select(rule => rule.Code).Distinct().Count());
+
     [Fact]
     public async Task A_file_with_no_broken_rules_passes()
     {

@@ -217,6 +217,47 @@ public class PackagingSubmissionTest
     }
 
     [Fact]
+    public void A_file_that_could_not_be_validated_goes_on_waiting_until_the_last_try()
+    {
+        var submission = Started(out var file);
+        submission.RecordFileStored(file, s_stored, Later());
+
+        for (var attempt = 1; attempt < SubmissionFile.MaxValidationAttempts; attempt++)
+            Assert.True(submission.RecordFileValidationFailed(file).IsSuccess);
+
+        Assert.Equal(PackagingFileStatus.Validating, file.Status);
+        Assert.Equal(SubmissionFile.MaxValidationAttempts - 1, file.ValidationAttempts);
+        Assert.Null(file.RejectionCode);
+        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void A_file_that_could_not_be_validated_in_the_last_try_is_rejected_so_it_is_uploaded_again()
+    {
+        var submission = Started(out var file);
+        submission.RecordFileStored(file, s_stored, Later());
+
+        for (var attempt = 1; attempt <= SubmissionFile.MaxValidationAttempts; attempt++)
+            Assert.True(submission.RecordFileValidationFailed(file).IsSuccess);
+
+        Assert.Equal(PackagingFileStatus.Rejected, file.Status);
+        Assert.Equal("FILE_UPLOAD_FAILED", file.RejectionCode);
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void A_failed_try_is_only_counted_on_a_file_that_is_waiting_for_validation()
+    {
+        var submission = Started(out var file);
+        Validated(submission, file, PackagingFileCheck.Passed);
+
+        var counted = submission.RecordFileValidationFailed(file);
+
+        Assert.Equal("packaging.file_not_awaiting_validation", counted.Error?.Code);
+        Assert.Equal((PackagingFileStatus.Valid, 0), (file.Status, file.ValidationAttempts));
+    }
+
+    [Fact]
     public void A_file_with_errors_has_to_be_fixed_and_cannot_be_submitted()
     {
         var submission = Started(out var file);

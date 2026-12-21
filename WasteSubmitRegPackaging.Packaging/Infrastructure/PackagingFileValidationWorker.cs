@@ -96,7 +96,21 @@ internal sealed partial class PackagingFileValidationWorker(
     private async Task CountFailedAttemptAsync(Guid fileId, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<PackagingDbContext>();
         var repository = scope.ServiceProvider.GetRequiredService<IPackagingSubmissionRepository>();
+
+        // Counted under the file's row lock, as validation is. Without it, another instance could validate the file
+        // between the read and the save here, and this would overwrite its result. No row: another instance has it.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var stillWaiting = await dbContext.Database.SqlQuery<Guid>($"""
+            SELECT f.id AS "Value"
+            FROM pkg_submission_file f
+            WHERE f.id = {fileId} AND f.status = 'Validating'
+            FOR UPDATE SKIP LOCKED
+            """).ToListAsync(cancellationToken);
+
+        if (stillWaiting.Count == 0)
+            return;
 
         var submission = await repository.GetByFileIdAsync(fileId, cancellationToken);
         var file = submission?.Files.SingleOrDefault(f => f.Id == fileId);
@@ -104,7 +118,12 @@ internal sealed partial class PackagingFileValidationWorker(
             return;
 
         var saved = await repository.SaveChangesAsync(cancellationToken);
-        if (saved.IsSuccess && file.Status == PackagingFileStatus.Rejected)
+        if (saved.IsFailure)
+            return;
+
+        await transaction.CommitAsync(cancellationToken);
+
+        if (file.Status == PackagingFileStatus.Rejected)
             LogGivenUp(fileId, file.ValidationAttempts);
     }
 
