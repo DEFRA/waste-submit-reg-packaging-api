@@ -743,7 +743,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     public async Task A_file_with_errors_is_blocked_and_what_was_found_is_recorded()
     {
         Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App(new FakeFileStore(Columns + "\n" + Row("100001") + Row("12345") + Row("")));
+        await using var app = App(new FakeFileStore(Columns + "\n" + Row("100001") + Row("12345") + Row("abc")));
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);

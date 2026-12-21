@@ -92,7 +92,7 @@ internal static class PackagingDataFile
 
     /// <exception cref="InvalidDataException">
     /// The file has no header, its header has none of the columns, a quotation mark is out of place or never closed,
-    /// or a number column holds something that is not a whole number.
+    /// a row has fewer values than there are columns, or a number column holds something that is not a whole number.
     /// </exception>
     public static async IAsyncEnumerable<PackagingDataRow> ReadAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -109,7 +109,8 @@ internal static class PackagingDataFile
 
     /// <summary>The rows with every value as text, whatever its column's type. No value is checked.</summary>
     /// <exception cref="InvalidDataException">
-    /// The file has no header, its header has none of the columns, or a quotation mark is out of place or never closed.
+    /// The file has no header, its header has none of the columns, a quotation mark is out of place or never closed,
+    /// or a row has fewer values than there are columns.
     /// </exception>
     public static async IAsyncEnumerable<PackagingFileRow> ReadRowsAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -117,7 +118,6 @@ internal static class PackagingDataFile
         var configuration = new CsvConfiguration(CultureInfo.InvariantCulture)
         {
             PrepareHeaderForMatch = args => args.Header.Trim().ToLowerInvariant(),
-            MissingFieldFound = null,
             BadDataFound = _ => throw BadQuotes(),
             MaxFieldSize = MaxValueLength
         };
@@ -139,6 +139,13 @@ internal static class PackagingDataFile
             cancellationToken.ThrowIfCancellationRequested();
 
             rowNumber++;
+
+            // EPR's reader refuses a row with fewer values than the header has columns, and with it the whole file.
+            // More values than columns are ignored, there and here.
+            if (csv.Parser.Count < csv.HeaderRecord!.Length)
+                throw new InvalidDataException(
+                    $"Row {rowNumber} of the packaging file has fewer values than there are columns.");
+
             var values = new string?[Columns.Count];
             for (var i = 0; i < Columns.Count; i++)
             {

@@ -7,8 +7,8 @@ namespace WasteSubmitRegPackaging.Packaging.Application.Validation;
 /// it doesn't depend on where the file is stored or on anything being recorded about it. It doesn't check the header:
 /// <see cref="PackagingFileValidator"/> has done that.
 ///
-/// Two things it finds are about the whole file, and are then the only error: a CSV that can't be parsed (EPR's code
-/// 80) and no data in the rows (82).
+/// Three things it finds are about the whole file, and are then the only error, as they are in EPR: a CSV that can't
+/// be parsed (EPR's code 80), no rows, and a row with no organisation id (both 82).
 ///
 /// Every row that breaks a rule is recorded: there is no limit, unlike EPR, which stops listing at 1,000
 /// (<c>MaxIssuesToProcess</c>). Only the row's number is kept, so a file that breaks a rule on every row costs one
@@ -20,18 +20,18 @@ internal sealed class PackagingRowsValidator(IReadOnlyList<IPackagingRowRule> ru
     {
         // The rows that broke each rule, in the order of the rules. Rows are read in the file's order, so each list is too.
         var brokenBy = rules.Select(_ => new List<int>()).ToArray();
-        var hasData = false;
+        var hasRows = false;
 
         try
         {
             await foreach (var row in PackagingDataFile.ReadRowsAsync(content, cancellationToken))
             {
-                // A row with nothing in it, such as a line of commas under the data, isn't data: no rule is asked
-                // about it. It still has its place in the file, so the rows after it keep their numbers.
-                if (row.Values.All(value => value is null))
-                    continue;
+                // EPR groups the rows by organisation id before it checks any, and a row without one fails the whole
+                // file there. The usual cause is a line of commas left under the data.
+                if (row.OrganisationId is null)
+                    return PackagingFileCheck.RowWithoutOrganisationId(row.RowNumber);
 
-                hasData = true;
+                hasRows = true;
 
                 for (var i = 0; i < rules.Count; i++)
                 {
@@ -45,7 +45,7 @@ internal sealed class PackagingRowsValidator(IReadOnlyList<IPackagingRowRule> ru
             return PackagingFileCheck.NotParsable(exception.Message);
         }
 
-        if (!hasData)
+        if (!hasRows)
             return PackagingFileCheck.NoDataRows;
 
         // One issue for each rule that was broken, naming every row that broke it.

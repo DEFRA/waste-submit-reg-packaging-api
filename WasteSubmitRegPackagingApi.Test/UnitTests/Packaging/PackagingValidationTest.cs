@@ -13,7 +13,12 @@ public sealed class PackagingValidationTest
     [Theory]
     [InlineData("100001")]
     [InlineData("000111")]
-    public void An_organisation_id_of_6_digits_passes(string organisationId) =>
+    // EPR takes any 6 characters that read as a whole number, so these pass there and here.
+    [InlineData(" 12345")]
+    [InlineData("12345 ")]
+    [InlineData("+12345")]
+    [InlineData("-12345")]
+    public void An_organisation_id_of_6_characters_that_read_as_a_whole_number_passes(string organisationId) =>
         Assert.False(new OrganisationIdRule().IsBrokenBy(Row(organisationId)));
 
     [Theory]
@@ -25,12 +30,9 @@ public sealed class PackagingValidationTest
     [InlineData("abcdef")]
     [InlineData("10000A")]
     [InlineData("12 456")]
-    [InlineData(" 12345")]
-    [InlineData("+12345")]
-    [InlineData("-12345")]
     [InlineData("1234.5")]
     [InlineData("\u0661\u0662\u0663\u0664\u0665\u0666")] // Arabic-Indic digits
-    public void An_organisation_id_that_is_not_6_digits_fails(string? organisationId) =>
+    public void An_organisation_id_that_is_anything_else_fails(string? organisationId) =>
         Assert.True(new OrganisationIdRule().IsBrokenBy(Row(organisationId)));
 
     [Fact]
@@ -46,7 +48,7 @@ public sealed class PackagingValidationTest
     public async Task A_rule_that_rows_break_is_one_issue_naming_the_column_and_every_row()
     {
         var check = await CheckAsync(
-            s_validator, "organisation_id,packaging_material\n100001,PL\n,PL\n100002,GL\nabc,GL\n");
+            s_validator, "organisation_id,packaging_material\n100001,PL\n12345,PL\n100002,GL\nabc,GL\n");
 
         Assert.Equal((2, 0), (check.ErrorCount, check.WarningCount));
         var issue = Assert.Single(check.Issues);
@@ -55,17 +57,24 @@ public sealed class PackagingValidationTest
     }
 
     [Fact]
-    public async Task A_file_with_no_organisation_id_column_fails_on_every_row()
+    public async Task A_row_with_no_organisation_id_fails_the_whole_file_and_no_row_is_checked()
     {
-        var check = await CheckAsync(s_validator, "packaging_material\nPL\nGL\n");
+        // Row 2 has none. Row 3's is wrong, which is not reported: EPR stops at the first too.
+        var check = await CheckAsync(s_validator, "organisation_id,packaging_material\n100001,PL\n,PL\nabc,GL\n");
 
-        Assert.Equal(2, check.ErrorCount);
+        Assert.Equal((1, 0, "82"), (check.ErrorCount, check.WarningCount, check.RejectionCode));
+        Assert.Equal("Row 2 has no organisation_id.", check.RejectionReason);
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal(("82", 1), (issue.Code, issue.Count));
+        Assert.Empty(issue.RowNumbers);
     }
 
     [Theory]
     [InlineData("", "80")]
     [InlineData("organisation_id,packaging_material\n", "82")]
     [InlineData("organisation_id,packaging_material\n,\n", "82")]
+    [InlineData("organisation_id,packaging_material\n   ,PL\n", "82")]
+    [InlineData("packaging_material\nPL\nGL\n", "82")]
     [InlineData("name,address\nA Producer,1 High Street\n", "80")]
     public async Task A_file_with_nothing_to_check_has_one_error_about_the_whole_file(string content, string code)
     {
