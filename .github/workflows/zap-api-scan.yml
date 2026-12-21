@@ -1,0 +1,85 @@
+name: ZAP API Scan
+
+# OWASP ZAP's scan of this API's v1 OpenAPI document (the README, Security scan), against this commit's build in Docker
+# Compose on the runner: compose.yml with compose.zap.yml (HTTPS in front of the API, as CDP serves it; Swagger on;
+# waste-submit-stubs for epr-common-data-api; and the ZapScanner client that exists only there). No CDP environment and
+# no secrets.
+#
+# - Pull requests: the passive scan only. ZAP sends a request to each operation and checks the answers; it sends no
+#   attack traffic.
+# - Nightly on main, and by hand on any branch: the passive scan and ZAP's active scan (API-Minimal policy).
+#
+# The scan itself is waste-submit-journey-tests' run-api-scan action, which fails the run on any High or Medium alert not
+# in its test/support/zap-api-accepted-alerts.js, on a v1 operation that got no response other than 401, and on a run
+# with no 2xx at all. Its ZAP report and zap-alerts.json are kept as an artifact, pass or fail.
+
+on:
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # 02:30 UTC every night.
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its scan; the nightly and by-hand scans run to the end.
+concurrency:
+  group: zap-api-scan-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  zap-api-scan:
+    name: ZAP API Scan (${{ github.event_name == 'pull_request' && 'passive' || 'passive and active' }})
+    runs-on: ubuntu-latest
+    # Building and testing the image, the active scan's 30 minutes and the reports, with room to spare.
+    timeout-minutes: 60
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      # The image runs the tests while it builds (Dockerfile).
+      - name: Build and start the API's stack
+        env:
+          # Names the stack's network (waste-submit-reg-packaging-api_cdp-tenant), which ZAP joins, whatever the folder.
+          # On each step, not the job: the action's steps would inherit them.
+          COMPOSE_PROJECT_NAME: waste-submit-reg-packaging-api
+          COMPOSE_FILE: compose.yml:compose.zap.yml
+        run: docker compose up --build --wait --wait-timeout 600 -d --quiet-pull
+
+      - name: Scan the API with ZAP
+        # A release of waste-submit-journey-tests (its README, API scan). Move to a newer one to take its changes.
+        uses: DEFRA/waste-submit-journey-tests/run-api-scan@0.35.0
+        with:
+          profile: ${{ github.event_name == 'pull_request' && 'api-security-passive' || 'api-security' }}
+          api-network: waste-submit-reg-packaging-api_cdp-tenant
+          # compose.zap.yml's client: synthetic, and only in that stack.
+          api-client-id: ZapScanner
+          api-client-secret: zap-scanner-pwd
+
+      - name: Save the stack's logs
+        if: always()
+        env:
+          # Names the stack's network (waste-submit-reg-packaging-api_cdp-tenant), which ZAP joins, whatever the folder.
+          # On each step, not the job: the action's steps would inherit them.
+          COMPOSE_PROJECT_NAME: waste-submit-reg-packaging-api
+          COMPOSE_FILE: compose.yml:compose.zap.yml
+        run: docker compose logs --no-color > compose-logs.txt 2>&1 || true
+
+      - name: Upload the stack's logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: zap-api-scan-compose-logs
+          path: compose-logs.txt
+
+      - name: Stop the stack
+        if: always()
+        env:
+          # Names the stack's network (waste-submit-reg-packaging-api_cdp-tenant), which ZAP joins, whatever the folder.
+          # On each step, not the job: the action's steps would inherit them.
+          COMPOSE_PROJECT_NAME: waste-submit-reg-packaging-api
+          COMPOSE_FILE: compose.yml:compose.zap.yml
+        run: docker compose down -v || true

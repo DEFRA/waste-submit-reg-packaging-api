@@ -2,7 +2,9 @@ services:
   # floci is a replacement for localstack. It emulates AWS resources (sqs, sns, s3 etc) for local development
   # See: https://floci.io for more details
   floci:
-    image: hectorvent/floci:latest-aws
+    # A release, not latest-compat, so the stack (and the ZAP scan's, compose.zap.yml) doesn't change under us. -compat
+    # has the AWS CLI for the scripts in compose/floci/start.d.
+    image: floci/floci:2.7.0-compat
     ports:
       - '4566:4566'
     env_file:
