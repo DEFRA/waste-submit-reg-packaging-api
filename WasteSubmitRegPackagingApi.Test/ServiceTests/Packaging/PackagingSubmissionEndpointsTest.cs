@@ -67,7 +67,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             Assert.Equal("Uploading", waiting.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("status").GetString());
         }
 
-        // The uploader reports the file stored, which starts validation. Its content is right, so it passes.
+        // The uploader reports the file stored, and it is then validated: it passes.
         Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
 
         using (var checkedFile = await Json(await client.GetAsync(Tile(producer), Ct)))
@@ -739,6 +739,154 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal("SubmittedToRegulator", body.RootElement.GetProperty("status").GetString());
     }
 
+    [Fact]
+    public async Task A_file_with_errors_is_blocked_and_what_was_found_is_recorded()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(Columns + "\n" + Row("100001") + Row("12345") + Row("")));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        using (var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct)))
+        {
+            Assert.Equal("FixErrors", body.RootElement.GetProperty("nextStep").GetString());
+            var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+            Assert.Equal("Invalid", file.GetProperty("status").GetString());
+            Assert.Equal(2, file.GetProperty("errorCount").GetInt32());
+            Assert.Equal(0, file.GetProperty("warningCount").GetInt32());
+        }
+
+        // One row for the rule, naming both rows that broke it.
+        List<(string, string, string?, int, string)> expected = [("Error", "01", "organisation_id", 2, "2,3")];
+        Assert.Equal(expected, await IssuesAsync(upload.FileId));
+        Assert.Equal((2, 0), await IssueTotalsAsync(upload.FileId));
+
+        // It can't be submitted.
+        var submit = await SubmitAsync(client, upload);
+        Assert.Equal(HttpStatusCode.Conflict, submit.StatusCode);
+        Assert.Equal("packaging.step_not_available", await Code(submit));
+
+        // A repeated callback records nothing more, and another file can be uploaded.
+        Assert.Equal(HttpStatusCode.NoContent, (await CallbackAsync(app, upload.CallbackPath, Stored())).StatusCode);
+        Assert.Equal(expected, await IssuesAsync(upload.FileId));
+        Assert.NotEqual(upload.FileId, (await StartUploadAsync(client, producer)).FileId);
+    }
+
+    [Fact]
+    public async Task Every_row_in_error_is_recorded_however_many_and_the_total_on_the_file_is_right()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        // More than EPR lists for a file (1,000).
+        const int rowCount = 2_500;
+        await using var app = App(new FakeFileStore(Columns + "\n" + string.Concat(Enumerable.Repeat(Row("bad"), rowCount))));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        var issue = Assert.Single(await IssuesAsync(upload.FileId));
+        Assert.Equal(("Error", "01", "organisation_id", rowCount), (issue.IssueType, issue.Code, issue.ColumnName, issue.IssueCount));
+        Assert.Equal(string.Join(',', Enumerable.Range(1, rowCount)), issue.RowNumbers);
+        Assert.Equal((rowCount, 0), await IssueTotalsAsync(upload.FileId));
+
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal(rowCount, body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("errorCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_file_that_is_not_packaging_data_is_blocked_with_one_error_about_the_whole_file()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore("name,address\nA Producer,1 High Street\n"));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        Assert.Equal("FixErrors", body.RootElement.GetProperty("nextStep").GetString());
+        Assert.Equal([("Error", "80", null, 1, "")], await IssuesAsync(upload.FileId));
+        Assert.Equal((1, 0), await IssueTotalsAsync(upload.FileId));
+    }
+
+    [Fact]
+    public async Task The_callback_is_answered_before_the_file_is_validated()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App();
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+
+        Assert.Equal(
+            HttpStatusCode.NoContent, (await CallbackWithoutValidatingAsync(app, upload.CallbackPath, Stored())).StatusCode);
+        Assert.Equal(("AwaitFileCheck", "Validating", null), await ProgressAsync(client, upload));
+
+        await RunValidationAsync(app);
+        Assert.Equal(("SubmitToRegulator", "Valid", null), await ProgressAsync(client, upload));
+    }
+
+    [Fact]
+    public async Task A_file_that_could_not_be_fetched_is_tried_again()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(Csv, failures: 1));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+
+        await CallbackAsync(app, upload.CallbackPath, Stored());
+        Assert.Equal(("AwaitFileCheck", "Validating", null), await ProgressAsync(client, upload));
+
+        await RunValidationAsync(app);
+        Assert.Equal(("SubmitToRegulator", "Valid", null), await ProgressAsync(client, upload));
+    }
+
+    [Fact]
+    public async Task A_file_that_can_never_be_fetched_is_rejected_after_a_few_tries_without_holding_up_others()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var broken = App(new FakeFileStore(Csv, failures: int.MaxValue));
+        var producer = NewProducer();
+        using var client = Client(broken, producer);
+        var upload = await StartUploadAsync(client, producer);
+        await CallbackAsync(broken, upload.CallbackPath, Stored());
+
+        // It has failed once, so a file that arrives after it goes first.
+        await using (var working = App())
+        {
+            var otherProducer = NewProducer();
+            using var otherClient = Client(working, otherProducer);
+            var other = await StartUploadAsync(otherClient, otherProducer);
+            await CallbackWithoutValidatingAsync(working, other.CallbackPath, Stored());
+            Assert.True(await ValidationWorker(working).ValidateNextAsync(Ct));
+            Assert.Equal(("SubmitToRegulator", "Valid", null), await ProgressAsync(otherClient, other));
+        }
+
+        for (var attempt = 2; attempt < SubmissionFile.MaxValidationAttempts; attempt++)
+            await RunValidationAsync(broken);
+        Assert.Equal(("AwaitFileCheck", "Validating", null), await ProgressAsync(client, upload));
+
+        await RunValidationAsync(broken);
+        Assert.Equal(("UploadFile", "Rejected", "FILE_UPLOAD_FAILED"), await ProgressAsync(client, upload));
+        Assert.NotEqual(upload.FileId, (await StartUploadAsync(client, producer)).FileId);
+    }
+
+    [Fact]
+    public async Task Two_workers_validate_a_file_once()
+    {
+        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
+        await using var app = App(new FakeFileStore(Columns + "\n" + Row("12345")));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+        await CallbackWithoutValidatingAsync(app, upload.CallbackPath, Stored());
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RunValidationAsync(app)));
+
+        Assert.Equal([("Error", "01", "organisation_id", 1, "1")], await IssuesAsync(upload.FileId));
+        Assert.Equal(("FixErrors", "Invalid", null), await ProgressAsync(client, upload));
+    }
+
     private const string Columns =
         "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
         "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
@@ -749,13 +897,21 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         "100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n" +
         "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n";
 
-    /// <summary>Stands in for S3: every file has the same content.</summary>
-    private sealed class FakeFileStore(string content) : IPackagingFileStore
+    /// <summary>A row of a packaging file that is right but for its organisation id.</summary>
+    private static string Row(string organisationId) => $"{organisationId},,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n";
+
+    /// <summary>Stands in for S3: every file has the same content. The first <paramref name="failures"/> reads fail.</summary>
+    private sealed class FakeFileStore(string content, int failures = 0) : IPackagingFileStore
     {
+        private int _reads;
+
+        /// <summary>What the file holds. A test changes it to stand for a file that is different when it is read again.</summary>
         public string Content { get; set; } = content;
 
         public Task<Stream> OpenReadAsync(StoredFile file, CancellationToken cancellationToken) =>
-            Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Content)));
+            Interlocked.Increment(ref _reads) <= failures
+                ? throw new IOException("S3 can't be reached.")
+                : Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Content)));
     }
 
     /// <summary>An upload the uploader has stored and validation has passed: ready to submit.</summary>
@@ -809,6 +965,58 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         return rows;
     }
 
+    /// <summary>The file's issues as they are stored: one for each rule it broke. The rows are joined with commas.</summary>
+    private async Task<List<(string IssueType, string Code, string? ColumnName, int IssueCount, string RowNumbers)>> IssuesAsync(Guid fileId)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionDetails.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT issue_type, code, column_name, issue_count, array_to_string(row_numbers, ',') " +
+            "FROM pkg_submission_file_issue WHERE submission_file_id = $1 ORDER BY code", connection)
+        {
+            Parameters = { new NpgsqlParameter { Value = fileId } }
+        };
+
+        var issues = new List<(string, string, string?, int, string)>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            issues.Add((
+                reader.GetString(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.GetInt32(3), reader.GetString(4)));
+        }
+
+        return issues;
+    }
+
+    /// <summary>
+    /// The totals on the file's row, having checked that they are what its issues add up to: the errors and warnings
+    /// recorded on <c>pkg_submission_file</c> are the sums of <c>issue_count</c> in <c>pkg_submission_file_issue</c>.
+    /// </summary>
+    private async Task<(int Errors, int Warnings)> IssueTotalsAsync(Guid fileId)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionDetails.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT f.error_count, f.warning_count, " +
+            "COALESCE((SELECT SUM(i.issue_count) FROM pkg_submission_file_issue i " +
+            "WHERE i.submission_file_id = f.id AND i.issue_type = 'Error'), 0)::int, " +
+            "COALESCE((SELECT SUM(i.issue_count) FROM pkg_submission_file_issue i " +
+            "WHERE i.submission_file_id = f.id AND i.issue_type = 'Warning'), 0)::int " +
+            "FROM pkg_submission_file f WHERE f.id = $1", connection)
+        {
+            Parameters = { new NpgsqlParameter { Value = fileId } }
+        };
+
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+        var onTheFile = (reader.GetInt32(0), reader.GetInt32(1));
+        Assert.Equal(onTheFile, (reader.GetInt32(2), reader.GetInt32(3)));
+
+        return onTheFile;
+    }
+
     /// <summary>Whether the submission's cycle has its data extracted, and how many tries have failed.</summary>
     private async Task<(bool Extracted, int Attempts)> ExtractionAsync(Guid submissionId)
     {
@@ -851,8 +1059,38 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         return response;
     }
 
-    /// <summary>As the CDP uploader calls: no API key and no user headers.</summary>
+    /// <summary>The uploader's callback, then what the validation worker does on its next poll.</summary>
     private static async Task<HttpResponseMessage> CallbackAsync(WebApplicationFactory<Program> app, string callbackPath, object payload)
+    {
+        var response = await CallbackWithoutValidatingAsync(app, callbackPath, payload);
+        await RunValidationAsync(app);
+        return response;
+    }
+
+    private static PackagingFileValidationWorker ValidationWorker(WebApplicationFactory<Program> app) =>
+        app.Services.GetServices<IHostedService>().OfType<PackagingFileValidationWorker>().Single();
+
+    /// <summary>What the worker does on each poll: validate until nothing is waiting, or a try fails.</summary>
+    private static async Task RunValidationAsync(WebApplicationFactory<Program> app)
+    {
+        while (await ValidationWorker(app).ValidateNextAsync(Ct))
+        {
+        }
+    }
+
+    private static async Task<(string? NextStep, string? FileStatus, string? RejectionCode)> ProgressAsync(HttpClient client, Upload upload)
+    {
+        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
+        var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+        return (
+            body.RootElement.GetProperty("nextStep").GetString(),
+            file.GetProperty("status").GetString(),
+            file.GetProperty("rejectionCode").GetString());
+    }
+
+    /// <summary>As the CDP uploader calls: no API key and no user headers.</summary>
+    private static async Task<HttpResponseMessage> CallbackWithoutValidatingAsync(
+        WebApplicationFactory<Program> app, string callbackPath, object payload)
     {
         using var uploader = app.CreateClient();
         return await uploader.PostAsJsonAsync(callbackPath, payload, Ct);
@@ -909,8 +1147,9 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
             [$"Acl:Clients:{AclTestFactory.ClientId}:Scopes:1"] = "write"
         };
 
+        var store = fileStore ?? new FakeFileStore(Csv);
         return new AclTestFactory(settings).WithWebHostBuilder(builder => builder.ConfigureTestServices(
-            services => services.Replace(ServiceDescriptor.Scoped(_ => fileStore ?? new FakeFileStore(Csv)))));
+            services => services.Replace(ServiceDescriptor.Scoped(_ => store))));
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> app, ProducerUser producer) => Client(app, new Dictionary<string, string>

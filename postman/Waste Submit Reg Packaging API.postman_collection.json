@@ -1875,7 +1875,7 @@
                     "{{packagingCallbackPath}}"
                   ]
                 },
-                "description": "What the CDP uploader sends when it has scanned and stored a file. No API key and no user headers.",
+                "description": "What the CDP uploader sends when it has scanned and stored a file. No API key and no user headers. The file is then read from S3 and validated in the background, so the next request needs a valid packaging file at that bucket and key: without one the file is Rejected after a few seconds.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"uploadStatus\": \"ready\",\n  \"form\": {\n    \"file\": {\n      \"fileStatus\": \"complete\",\n      \"filename\": \"packaging.csv\",\n      \"s3Bucket\": \"waste-submit-packaging-files\",\n      \"s3Key\": \"postman/packaging.csv\"\n    }\n  },\n  \"numberOfRejectedFiles\": 0\n}",
@@ -1934,7 +1934,7 @@
                     "{{packagingSubmissionId}}"
                   ]
                 },
-                "description": "After the callback the placeholder validator passes every file, so the next step moves on."
+                "description": "After the callback the file is validated in the background, which can take a second or two. One that passes moves the next step on."
               },
               "response": []
             }
@@ -3826,7 +3826,7 @@
                     "{{packagingCallbackPath}}"
                   ]
                 },
-                "description": "What the CDP uploader sends when it has scanned and stored a file. No API key and no user headers.",
+                "description": "What the CDP uploader sends when it has scanned and stored a file. No API key and no user headers. The file is then read from S3 and validated in the background, so the next request needs a valid packaging file at that bucket and key: without one the file is Rejected after a few seconds.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"uploadStatus\": \"ready\",\n  \"form\": {\n    \"file\": {\n      \"fileStatus\": \"complete\",\n      \"filename\": \"packaging.csv\",\n      \"s3Bucket\": \"waste-submit-packaging-files\",\n      \"s3Key\": \"postman/packaging.csv\"\n    }\n  },\n  \"numberOfRejectedFiles\": 0\n}",
@@ -3889,7 +3889,7 @@
                     "{{packagingSubmissionId}}"
                   ]
                 },
-                "description": "After the callback the placeholder validator passes every file, so the next step moves on."
+                "description": "After the callback the file is validated in the background, which can take a second or two. One that passes moves the next step on."
               },
               "response": []
             }

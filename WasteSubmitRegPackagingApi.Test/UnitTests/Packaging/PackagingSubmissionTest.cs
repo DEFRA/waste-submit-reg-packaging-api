@@ -6,8 +6,11 @@ namespace WasteSubmitRegPackagingApi.Test.UnitTests.Packaging;
 public class PackagingSubmissionTest
 {
     private static readonly StoredFile s_stored = new("packaging.csv", "bucket", "upload/file");
-    private static readonly PackagingFileCheck s_withErrors = new(ErrorCount: 3, WarningCount: 0);
-    private static readonly PackagingFileCheck s_withWarnings = new(ErrorCount: 0, WarningCount: 2);
+    // Three errors, and two warnings: each a rule broken on that many rows.
+    private static readonly PackagingFileCheck s_withErrors =
+        new([new PackagingFileIssue(PackagingIssueType.Error, "01", "organisation_id", [1, 2, 3])]);
+    private static readonly PackagingFileCheck s_withWarnings =
+        new([new PackagingFileIssue(PackagingIssueType.Warning, "59", "packaging_material_weight", [1, 2])]);
     private static readonly TimeSpan s_timeout = TimeSpan.FromMinutes(4);
 
     private DateTimeOffset _now = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);

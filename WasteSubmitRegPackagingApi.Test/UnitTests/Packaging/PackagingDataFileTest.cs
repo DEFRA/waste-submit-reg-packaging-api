@@ -29,6 +29,25 @@ public sealed class PackagingDataFileTest
     }
 
     [Fact]
+    public async Task A_row_read_as_text_has_each_column_under_its_own_name_and_keeps_spaces()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Header + "\n1 ,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"));
+        var rows = new List<PackagingFileRow>();
+        await foreach (var read in PackagingDataFile.ReadRowsAsync(stream, Ct))
+            rows.Add(read);
+
+        var row = Assert.Single(rows);
+        Assert.Equal(
+            ["1 ", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"],
+            [
+                row.OrganisationId, row.SubsidiaryId, row.OrganisationSize, row.SubmissionPeriod, row.PackagingActivity,
+                row.PackagingType, row.PackagingClass, row.PackagingMaterial, row.PackagingMaterialSubtype, row.FromCountry,
+                row.ToCountry, row.PackagingMaterialWeight, row.PackagingMaterialUnits, row.TransitionalPackagingUnits,
+                row.RamRagRating
+            ]);
+    }
+
+    [Fact]
     public async Task A_quoted_value_keeps_its_comma()
     {
         var rows = await ReadAsync(Header + "\n100001,,L,2026-H1,SO,HH,P1,OT,\"Cork, natural\",,,2500,,,\n");

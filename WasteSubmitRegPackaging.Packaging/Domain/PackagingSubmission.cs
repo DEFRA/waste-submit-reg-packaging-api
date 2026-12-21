@@ -245,6 +245,19 @@ internal sealed class PackagingSubmission : AggregateRoot<PackagingSubmissionId>
         return Result.Success();
     }
 
+    /// <summary>
+    /// The stored file couldn't be validated this time, for example because it couldn't be fetched. It goes on waiting,
+    /// or is Rejected after <see cref="SubmissionFile.MaxValidationAttempts"/> tries.
+    /// </summary>
+    public Result RecordFileValidationFailed(SubmissionFile file)
+    {
+        if (file.Status != PackagingFileStatus.Validating)
+            return PackagingErrors.FileNotAwaitingValidation(file.Status);
+
+        file.RecordValidationFailed();
+        return Result.Success();
+    }
+
     /// <summary>The uploader rejected the file, for example for a virus, or its report had no file in it.</summary>
     public void RecordFileRejected(
         SubmissionFile file, string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference = null) =>

@@ -3,16 +3,22 @@ namespace WasteSubmitRegPackaging.Packaging.Domain;
 /// <summary>What the uploader stored: the result of a successful scan.</summary>
 internal sealed record StoredFile(string FileName, string S3Bucket, string S3Key);
 
-/// <summary>The result of validating a stored file. A file with any errors can't be submitted; warnings don't block.</summary>
+/// <summary>
+/// The result of validating a stored file. A file with any errors can't be submitted; warnings don't block.
+///
+/// The counts are worked out from the issues and never kept apart from them, so the totals recorded on the file are
+/// always what its issues add up to.
+/// </summary>
+/// <param name="Issues">Everything that was found: one for each rule that was broken, with every row that broke it.</param>
 /// <param name="RejectionCode">
 /// A stable code for why the whole file failed: EPR's error code for it, so a file fails here with the code it has in
-/// EPR. Null when it didn't.
+/// EPR. Null when it didn't: a file that only has errors in its rows has none.
 /// </param>
 /// <param name="RejectionReason">The same in words. For the record, not for showing to a user.</param>
 internal sealed record PackagingFileCheck(
-    int ErrorCount, int WarningCount, string? RejectionCode = null, string? RejectionReason = null)
+    IReadOnlyList<PackagingFileIssue> Issues, string? RejectionCode = null, string? RejectionReason = null)
 {
-    public static readonly PackagingFileCheck Passed = new(0, 0);
+    public static readonly PackagingFileCheck Passed = new([]);
 
     /// <summary>EPR's code for a file whose header isn't the expected columns, or whose CSV can't be parsed.</summary>
     public const string CsvNotParsableCode = "80";
@@ -21,15 +27,31 @@ internal sealed record PackagingFileCheck(
     public const string NoDataRowsCode = "82";
 
     /// <summary>The file's first line isn't the required columns, in order.</summary>
-    public static readonly PackagingFileCheck RequiredColumnsMissing = new(
-        1, 0, CsvNotParsableCode, "The first line isn't the required columns, in order.");
+    public static readonly PackagingFileCheck RequiredColumnsMissing = AboutTheFile(
+        CsvNotParsableCode, "The first line isn't the required columns, in order.");
 
     /// <summary>The file has the required columns and no data under them.</summary>
-    public static readonly PackagingFileCheck NoDataRows = new(
-        1, 0, NoDataRowsCode, "There are no rows of data under the columns.");
+    public static readonly PackagingFileCheck NoDataRows = AboutTheFile(
+        NoDataRowsCode, "There are no rows of data under the columns.");
+
+    /// <summary>How many times a rule that blocks the file was broken. A row that breaks two counts twice.</summary>
+    public int ErrorCount => CountOf(PackagingIssueType.Error);
+
+    /// <summary>The same for the rules that only warn.</summary>
+    public int WarningCount => CountOf(PackagingIssueType.Warning);
 
     /// <summary>The file has the required columns, and its CSV can't be parsed: a quotation mark is out of place.</summary>
-    public static PackagingFileCheck NotParsable(string reason) => new(1, 0, CsvNotParsableCode, reason);
+    public static PackagingFileCheck NotParsable(string reason) => AboutTheFile(CsvNotParsableCode, reason);
+
+    /// <summary>
+    /// The whole file failed, and its rows weren't checked: one error, which is also one issue about the whole file,
+    /// so the count on the file is still what its issues add up to.
+    /// </summary>
+    private static PackagingFileCheck AboutTheFile(string code, string reason) =>
+        new([PackagingFileIssue.AboutTheFile(PackagingIssueType.Error, code)], code, reason);
+
+    private int CountOf(PackagingIssueType issueType) =>
+        Issues.Where(issue => issue.IssueType == issueType).Sum(issue => issue.Count);
 }
 
 /// <summary>
@@ -52,6 +74,9 @@ internal sealed record PackagingFileCheck(
 /// </summary>
 internal sealed class SubmissionFile
 {
+    /// <summary>How many failed tries at validating a file there can be before it is given up.</summary>
+    internal const int MaxValidationAttempts = 5;
+
     private SubmissionFile()
     {
         // For EF Core.
@@ -122,6 +147,9 @@ internal sealed class SubmissionFile
 
     public DateTimeOffset? ValidatedAt { get; private set; }
 
+    /// <summary>How many tries at validating the file have failed, for example because it couldn't be fetched.</summary>
+    public int ValidationAttempts { get; private set; }
+
     /// <summary>The upload page was shown and no file has been sent for it.</summary>
     public bool IsNotSent => Status == PackagingFileStatus.Uploading && SentAt is null;
 
@@ -174,6 +202,21 @@ internal sealed class SubmissionFile
         RejectionReason = check.RejectionReason;
         Status = check.ErrorCount > 0 ? PackagingFileStatus.Invalid : PackagingFileStatus.Valid;
         ValidatedAt = now;
+    }
+
+    /// <summary>
+    /// A try at validating the file failed. After the last one the file is Rejected, with the uploader's own code for
+    /// a file it couldn't take, so a caller tells the user to upload it again.
+    /// </summary>
+    internal void RecordValidationFailed()
+    {
+        ValidationAttempts++;
+        if (ValidationAttempts < MaxValidationAttempts)
+            return;
+
+        Status = PackagingFileStatus.Rejected;
+        RejectionCode = "FILE_UPLOAD_FAILED";
+        RejectionReason = "The stored file could not be read to validate it";
     }
 
     internal void Reject(string? fileName, string? code, string? reason, DateTimeOffset now, string? uploadReference)

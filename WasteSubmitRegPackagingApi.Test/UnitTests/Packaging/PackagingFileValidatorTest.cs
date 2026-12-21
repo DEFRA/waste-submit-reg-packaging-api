@@ -31,9 +31,8 @@ public sealed class PackagingFileValidatorTest
         $"\uFEFF{Header}\n{Row}\n",
         $"\"{Header.Replace(",", "\",\"")}\"\n{Row}\n",
         $"{Header}\n{Row.Replace("Rigid", "\"Cork, \"\"natural\"\"\"")}\n",
-        // A value that is wrong is for the row rules: the file itself passes.
-        $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n",
-        $"{Header}\n{Row}\n{Row.Replace("110001", "abc")}\n"
+        // A value no rule checks yet: the file passes.
+        $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n"
     };
 
     public static TheoryData<string> FilesWithOtherColumns => new()
@@ -88,10 +87,33 @@ public sealed class PackagingFileValidatorTest
     public async Task A_file_with_a_quotation_mark_out_of_place_has_one_error(string content) =>
         AssertFailed("80", await CheckAsync(content));
 
+    [Fact]
+    public async Task A_file_with_a_row_that_breaks_a_rule_has_an_error_for_the_row_and_no_code_for_the_file()
+    {
+        var check = await CheckAsync($"{Header}\n{Row}\n{Row.Replace("110001", "abc")}\n");
+
+        Assert.Equal((1, 0, null), (check.ErrorCount, check.WarningCount, check.RejectionCode));
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal(("01", "organisation_id"), (issue.Code, issue.ColumnName));
+        Assert.Equal([2], issue.RowNumbers);
+    }
+
+    [Fact]
+    public async Task A_row_with_nothing_in_it_is_not_checked_and_the_rows_after_it_keep_their_numbers()
+    {
+        var check = await CheckAsync($"{Header}\n,,,,,,,,,,,,,,\n{Row.Replace("110001", "abc")}\n");
+
+        Assert.Equal([2], Assert.Single(check.Issues).RowNumbers);
+    }
+
+    // The whole file failed: one error, with its code on the file and as the one issue, which names no row.
     private static void AssertFailed(string code, PackagingFileCheck check)
     {
         Assert.Equal((1, 0, code), (check.ErrorCount, check.WarningCount, check.RejectionCode));
         Assert.NotNull(check.RejectionReason);
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal((code, 1), (issue.Code, issue.Count));
+        Assert.Empty(issue.RowNumbers);
     }
 
     private static Task<PackagingFileCheck> CheckAsync(string content)

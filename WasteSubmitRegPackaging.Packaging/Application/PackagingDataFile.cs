@@ -28,14 +28,39 @@ internal enum PackagingDataColumnType
     BigInteger
 }
 
+/// <summary>One data row of a packaging file as it was written, before any value is checked.</summary>
+/// <param name="RowNumber">The row's place in the file: 1 is the first row after the header.</param>
+/// <param name="Values">
+/// One value per column of <see cref="PackagingDataFile.Columns"/>, in that order. Null when the file has no such
+/// column, or the value is empty or only spaces. Spaces around a value are kept.
+/// </param>
+internal sealed record PackagingFileRow(int RowNumber, IReadOnlyList<string?> Values)
+{
+    public string? OrganisationId => Values[0];
+    public string? SubsidiaryId => Values[1];
+    public string? OrganisationSize => Values[2];
+    public string? SubmissionPeriod => Values[3];
+    public string? PackagingActivity => Values[4];
+    public string? PackagingType => Values[5];
+    public string? PackagingClass => Values[6];
+    public string? PackagingMaterial => Values[7];
+    public string? PackagingMaterialSubtype => Values[8];
+    public string? FromCountry => Values[9];
+    public string? ToCountry => Values[10];
+    public string? PackagingMaterialWeight => Values[11];
+    public string? PackagingMaterialUnits => Values[12];
+    public string? TransitionalPackagingUnits => Values[13];
+    public string? RamRagRating => Values[14];
+}
+
 /// <param name="Name">The header name in the file, and the column name in <c>pkg_packaging_data_row</c>.</param>
 internal sealed record PackagingDataColumn(string Name, PackagingDataColumnType Type);
 
 /// <summary>
 /// Reads a packaging data (POM) CSV file row by row, so a large file is never held in memory.
+/// <see cref="ReadRowsAsync"/> gives every value as text and checks none: validation reads the rows with it.
 /// <see cref="ReadAsync"/> gives the values as the rows table holds them, so the only thing it checks about a value
-/// is that a number column holds a whole number. <see cref="ReadTextAsync"/> gives every value as text and checks
-/// none: <see cref="PackagingFileValidator"/> uses it to check that a file can be parsed.
+/// is that a number column holds a whole number.
 /// </summary>
 internal static class PackagingDataFile
 {
@@ -72,13 +97,13 @@ internal static class PackagingDataFile
     public static async IAsyncEnumerable<PackagingDataRow> ReadAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (var row in ReadTextAsync(content, cancellationToken))
+        await foreach (var row in ReadRowsAsync(content, cancellationToken))
         {
             var values = new object?[Columns.Count];
             for (var i = 0; i < Columns.Count; i++)
-                values[i] = row.Values[i] is string value ? Typed(value, Columns[i], row.RowNumber) : null;
+                values[i] = row.Values[i] is { } value ? Typed(value, Columns[i], row.RowNumber) : null;
 
-            yield return row with { Values = values };
+            yield return new PackagingDataRow(row.RowNumber, values);
         }
     }
 
@@ -86,7 +111,7 @@ internal static class PackagingDataFile
     /// <exception cref="InvalidDataException">
     /// The file has no header, its header has none of the columns, or a quotation mark is out of place or never closed.
     /// </exception>
-    public static async IAsyncEnumerable<PackagingDataRow> ReadTextAsync(
+    public static async IAsyncEnumerable<PackagingFileRow> ReadRowsAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var configuration = new CsvConfiguration(CultureInfo.InvariantCulture)
@@ -114,14 +139,14 @@ internal static class PackagingDataFile
             cancellationToken.ThrowIfCancellationRequested();
 
             rowNumber++;
-            var values = new object?[Columns.Count];
+            var values = new string?[Columns.Count];
             for (var i = 0; i < Columns.Count; i++)
             {
                 var value = present[i] ? csv.GetField(Columns[i].Name) : null;
                 values[i] = string.IsNullOrWhiteSpace(value) ? null : value;
             }
 
-            yield return new PackagingDataRow(rowNumber, values);
+            yield return new PackagingFileRow(rowNumber, values);
         }
     }
 
