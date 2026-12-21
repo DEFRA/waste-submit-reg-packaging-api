@@ -50,7 +50,8 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 600 -d --quiet-pull
 
       - name: Scan the API with ZAP
-        uses: DEFRA/waste-submit-journey-tests/run-api-scan@feat/SUB-485-zap-api-scan
+        # A release of waste-submit-journey-tests (its README, API scan). Move to a newer one to take its changes.
+        uses: DEFRA/waste-submit-journey-tests/run-api-scan@0.35.0
         with:
           profile: ${{ github.event_name == 'pull_request' && 'api-security-passive' || 'api-security' }}
           api-network: waste-submit-reg-packaging-api_cdp-tenant
