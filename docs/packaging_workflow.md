@@ -340,8 +340,8 @@ background, because a file can be large.
   the work to do. `PackagingDataExtractionWorker` looks for the oldest every few seconds
   (`Packaging:DataExtractionPollSeconds`) and runs the `ExtractPackagingData` command for it. A restart loses
   nothing.
-- **It is switched on per environment** (`Packaging:DataExtractionEnabled`; on locally). The service needs read
-  access to the packaging files bucket first. While it is off, submitted cycles wait.
+- **It is on unless an environment switches it off** (`Packaging:DataExtractionEnabled`). It needs the read access
+  to the packaging files bucket that validation already needs. While it is off, submitted cycles wait.
 - **One transaction per file.** The file is read from S3 as a stream and its rows are copied in; the rows and the
   cycle's `data_extracted_at` are committed together, so a file's rows are all there or none are. Running it again
   for the same file replaces them.

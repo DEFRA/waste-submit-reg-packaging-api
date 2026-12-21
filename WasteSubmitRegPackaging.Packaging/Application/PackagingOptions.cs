@@ -18,10 +18,9 @@ internal sealed class PackagingOptions
 
     /// <summary>
     /// Whether this instance writes the rows of submitted files to <c>pkg_packaging_data_row</c>, in the background.
-    /// Off unless switched on per environment, because the service needs read access to the packaging files bucket
-    /// first. While it is off, submitted cycles wait; nothing is lost.
+    /// On unless an environment switches it off. While it is off, submitted cycles wait; nothing is lost.
     /// </summary>
-    public bool DataExtractionEnabled { get; init; }
+    public bool DataExtractionEnabled { get; init; } = true;
 
     /// <summary>How often to look for a submitted file whose rows haven't been written, in seconds.</summary>
     [Range(1, 3600)]
