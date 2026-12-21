@@ -1,0 +1,106 @@
+using System.Text;
+using NSubstitute;
+using WasteSubmitRegPackaging.Packaging.Application;
+using WasteSubmitRegPackaging.Packaging.Domain;
+
+namespace WasteSubmitRegPackagingApi.Test.UnitTests.Packaging;
+
+public sealed class PackagingFileValidatorTest
+{
+    // Written out, not taken from the validator, so a change to its list fails here.
+    private const string Header =
+        "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
+        "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
+        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating";
+
+    private const string Row = "110001,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G";
+
+    // The first lines of real_pom_file_data.csv, a file EPR's own tests use (epr-pom-func-producer-validation).
+    private const string EprFile =
+        Header + "\r\n" +
+        "107853,111055,L,2025-H1,IM,NH,P4,PC,,,,5986820,,,\r\n" +
+        "107853,111055,L,2025-H1,IM,NH,P4,PL,,,,6233815,,,\r\n" +
+        "107853,111055,L,2025-H1,IM,NH,P4,ST,,,,17513348,,,\r\n";
+
+    public static TheoryData<string> MatchingFiles => new()
+    {
+        $"{Header}\n{Row}\n",
+        $"{Header}\r\n{Row}\r\n",
+        $"{Header}\n{Row}",
+        $"{Header}\n,,,,,,,,,,,,,,\n{Row}\n  \n",
+        $"\uFEFF{Header}\n{Row}\n",
+        $"\"{Header.Replace(",", "\",\"")}\"\n{Row}\n",
+        $"{Header}\n{Row.Replace("Rigid", "\"Cork, \"\"natural\"\"\"")}\n",
+        // A value that is wrong is for the row rules: the file itself passes.
+        $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n",
+        $"{Header}\n{Row}\n{Row.Replace("110001", "abc")}\n"
+    };
+
+    public static TheoryData<string> FilesWithOtherColumns => new()
+    {
+        "",
+        $"{Row}\n",
+        $"\n{Header}\n",
+        $"{Header.Replace(",ram_rag_rating", "")}\n{Row}\n",
+        $"{Header},another_column\n{Row}\n",
+        $"{Header.Replace("organisation_id,subsidiary_id", "subsidiary_id,organisation_id")}\n{Row}\n",
+        $"{Header.Replace("packaging_type", "packaging_kind")}\n{Row}\n",
+        $"{Header.Replace("organisation_size,", "").Replace("packaging_class,", "")}\n{Row}\n",
+        new string('x', 10_000)
+    };
+
+    public static TheoryData<string> FilesWithNoData => new()
+    {
+        Header,
+        $"{Header}\n",
+        $"{Header}\r\n\r\n  \r\n",
+        $"{Header}\n,,,,,,,,,,,,,,\n, ,,,,,,,,,,,,,\n"
+    };
+
+    // The row that can't be parsed is the second, so the rows are read to the end.
+    public static TheoryData<string> FilesThatCannotBeParsed => new()
+    {
+        $"{Header}\n{Row}\n{Row.Replace("Rigid", "\"Rigid")}\n{Row}\n",
+        $"{Header}\n{Row}\n{Row.Replace("Rigid", "6\" pot")}\n{Row}\n"
+    };
+
+    [Theory]
+    [MemberData(nameof(MatchingFiles))]
+    public async Task A_file_with_the_required_columns_and_a_row_passes(string content) =>
+        Assert.Equal(PackagingFileCheck.Passed, await CheckAsync(content));
+
+    [Fact]
+    public async Task A_file_that_EPR_accepts_passes() =>
+        Assert.Equal(PackagingFileCheck.Passed, await CheckAsync(EprFile));
+
+    [Theory]
+    [MemberData(nameof(FilesWithOtherColumns))]
+    public async Task A_file_whose_first_line_is_anything_else_has_one_error(string content) =>
+        AssertFailed("80", await CheckAsync(content));
+
+    [Theory]
+    [MemberData(nameof(FilesWithNoData))]
+    public async Task A_file_with_the_required_columns_and_no_data_has_one_error(string content) =>
+        AssertFailed("82", await CheckAsync(content));
+
+    [Theory]
+    [MemberData(nameof(FilesThatCannotBeParsed))]
+    public async Task A_file_with_a_quotation_mark_out_of_place_has_one_error(string content) =>
+        AssertFailed("80", await CheckAsync(content));
+
+    private static void AssertFailed(string code, PackagingFileCheck check)
+    {
+        Assert.Equal((1, 0, code), (check.ErrorCount, check.WarningCount, check.RejectionCode));
+        Assert.NotNull(check.RejectionReason);
+    }
+
+    private static Task<PackagingFileCheck> CheckAsync(string content)
+    {
+        var file = new StoredFile("packaging.csv", "bucket", "key");
+        var fileStore = Substitute.For<IPackagingFileStore>();
+        fileStore.OpenReadAsync(file, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(content)));
+
+        return new PackagingFileValidator(fileStore).CheckAsync(file, TestContext.Current.CancellationToken);
+    }
+}

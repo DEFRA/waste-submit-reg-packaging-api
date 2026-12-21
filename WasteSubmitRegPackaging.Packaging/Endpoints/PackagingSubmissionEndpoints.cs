@@ -47,7 +47,9 @@ internal static class PackagingSubmissionEndpoints
             .WithDescription(
                 "nextStep says what the producer does next: UploadFile, AwaitFileCheck (the file is being scanned or " +
                 "validated: ask again), FixErrors, PayResubmissionFee or SubmitToRegulator. A file the uploader " +
-                "rejected has the uploader's error code in rejectionCode. A file whose result didn't come in time is " +
+                "rejected has the uploader's error code in rejectionCode. An Invalid file has EPR's error code there: 80 " +
+                "(the column headings aren't the expected ones, or the CSV can't be parsed) or 82 (no rows). A file " +
+                "whose result didn't come in time is " +
                 "Failed. latestFile is the newest upload a file was sent for. uploadReference is the reference the " +
                 "caller gave the uploader for the upload whose result was kept.")
             .RequireAuthorization(ModulePolicies.Read)
@@ -265,9 +267,9 @@ internal static class PackagingSubmissionEndpoints
             return result.Error.ToProblem();
 
         // PLACEHOLDER trigger for validation. The file is stored and saved as Validating; validating it is a separate
-        // command, started here only because the placeholder validator is instant. When validation is real, delete
-        // this line and have a background worker call the same command. Nothing else changes. Its result isn't the
-        // uploader's concern: a file that is no longer Validating (a repeated callback) is simply left alone.
+        // command, started here until there is a background worker to call it: then delete this line. Nothing else
+        // changes. The uploader waits while the whole file is read, which takes seconds for the largest. The result
+        // isn't its concern: a file that is no longer Validating (a repeated callback) is simply left alone.
         if (stored is not null)
             await validate.HandleAsync(new ValidatePackagingFileCommand(fileId), cancellationToken);
 

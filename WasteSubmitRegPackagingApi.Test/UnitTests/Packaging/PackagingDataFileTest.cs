@@ -60,6 +60,19 @@ public sealed class PackagingDataFileTest
     }
 
     [Fact]
+    public async Task A_quotation_mark_that_is_out_of_place_or_never_closed_cannot_be_read()
+    {
+        const string row = "100001,,L,2026-H1,SO,HH,P1,OT,Cork,,,2500,,,\n";
+        var rest = string.Concat(Enumerable.Repeat(row, 1_000));
+
+        foreach (var value in new[] { "\"Cork", "6\" pot", "\"Cork\" natural" })
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync($"{Header}\n{row.Replace("Cork", value)}"));
+            await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync($"{Header}\n{row.Replace("Cork", value)}{rest}"));
+        }
+    }
+
+    [Fact]
     public async Task Columns_are_found_by_name_whatever_their_order_or_case_and_a_missing_one_is_null()
     {
         var rows = await ReadAsync("Packaging_Material , ORGANISATION_ID,something_else\nPL,100001,x\n");
