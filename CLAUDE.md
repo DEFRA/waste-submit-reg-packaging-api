@@ -15,7 +15,7 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
   recommend one with a reason. Copying MO is a choice, not the default. Keep MO-consistent only what other services
   rely on: cdp-app-config shapes, header names, client ids.
 - **Stop if it grows.** If a simple requirement needs more than about 200 lines or 5 files, stop and say why before
-  continuing.
+  continuing. Prefer final files of fewer than 500 lines.
 - **Copy an existing slice for domain use cases.** Don't invent a new structure. Reference slices:
   - a command: `Registration/Application/Commands/RecordRegulatorDecision/`
   - a query: `Registration/Application/Queries/GetRegistrationSubmission/`
@@ -46,9 +46,10 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
    Liquibase changeset in `changelog/changes/<module>/`, with id `<module>-<NNNN>-<what>`, included from
    `changelog/db.changelog.xml`. Never edit a changeset that has been applied. Columns are snake_case.
 7. **Tests:** see "Testing" below for where each one goes. A use case normally needs:
-   - a `UnitTests/` test for the rules (domain or handler);
-   - a `ServiceTests/` `XxxEndpointsTest` that calls the endpoint and pins the JSON shape and the failures;
-   - a `ServiceTests/` `XxxDatabaseTest` when a rule lives in SQL or a changeset changes.
+   - a `ServiceTests/` `XxxEndpointsTest` that calls the endpoint and pins the JSON shape, the business logic, the failures and the database interactions;
+   - a `ServiceTests/` `XxxDatabaseTest` when database logic cannot be tested via an endpoint test.
+   - a `UnitTests/` test for complex algorithms or aggregate roots if necessary.
+   
 
 ## The packaging workflow
 The Packaging module holds a thin sample of the whole packaging data workflow: one submission, its files and its
@@ -86,24 +87,22 @@ not a contract: it is there to be built on, and changed when it doesn't fit.
 
 ## Testing
 Tests are in `WasteSubmitRegPackagingApi.Test/`. Put a test in the folder for its type, then the module (`Platform`
-for auth, health, metrics, timeouts). Pick the lowest type that can prove the behaviour.
+for auth, health, metrics, timeouts). Prefer ServiceTests over UnitTests - don't write unit tests if covered by a service test. Duplication is acceptable if writing unit tests for complex algorithms or aggregate roots if necessary.
 
 | Folder | What it proves | May use |
 |---|---|---|
 | `ArchitectureTests/` | Module boundaries, and conventions every endpoint must meet | Reflection only |
-| `UnitTests/` | Business rules in an aggregate, calculator, mapper or handler | Nothing; NSubstitute for a repository |
-| `ServiceTests/` | The service running, on the real handlers and the seeded data | The host in memory and Postgres from `ChangelogDatabase` |
+| `UnitTests/` | Outputs of complex algorithms or aggregate roots if necessary | NSubstitute |
+| `ServiceTests/` | The service running and business rules on the real handlers and the seeded data | The host in memory and Postgres from `ChangelogDatabase` |
 | `ContractTests/` | The v1 OpenAPI document is unchanged | The snapshot |
 
 A service test is one of two kinds, and its class name says which:
 
 | Class | What it proves | How |
 |---|---|---|
-| `XxxEndpointsTest` | An endpoint works: binding, validation, status codes, error codes, JSON shape, and the answer from the seeded data | Over HTTP, through the real host, handlers and Postgres |
+| `XxxEndpointsTest` | An endpoint works: binding, validation, business rules, status codes, error codes, JSON shape, and database access. Tests that the service does what it is meant to do. | Over HTTP, through the real host, handlers and Postgres. |
 | `XxxDatabaseTest` | SQL, EF mapping against the changelog, seeded reference data | A handler or the `DbContext` called directly on Postgres |
 
-- A rule goes in `UnitTests/`. If the rule lives in SQL it goes in an `XxxDatabaseTest`. Never test a rule only over
-  HTTP.
 - Nothing is substituted in `ServiceTests/`: no NSubstitute handler, no in-memory repository. Use the data the
   changelog seeds; a test that needs a row of its own saves it through the real `DbContext`.
 - Two things may be replaced: the clock (`FixedTimeProvider`), and a service this one calls (epr-common-data-api,

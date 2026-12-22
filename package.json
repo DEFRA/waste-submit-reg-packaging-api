@@ -1,0 +1,7 @@
+{
+  "name": "waste-submit-reg-packaging-api",
+  "private": true,
+  "scripts": {
+    "review": "sh scripts/pr-review.sh"
+  }
+}

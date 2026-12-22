@@ -273,3 +273,6 @@ WasteSubmitRegPackagingApi/openapi*.json
 
 # Verify snapshot test output
 *.received.*
+
+# Claude Code personal settings
+.claude/settings.local.json
