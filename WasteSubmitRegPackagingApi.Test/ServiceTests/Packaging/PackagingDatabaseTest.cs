@@ -9,11 +9,17 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Packaging;
 /// <summary>
 /// Saves and reloads a packaging submission through EF on a Postgres built from the real Liquibase changelog, which
 /// proves the C# mapping and the changesets agree, and checks the rules the database holds. Needs Docker; skips
-/// without it.
+/// without it. In one collection with <see cref="PackagingSubmissionEndpointsTest"/>, whose validation worker would
+/// otherwise take the files saved here.
 /// </summary>
+[Collection("Packaging database")]
 public sealed class PackagingDatabaseTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
     private static readonly DateTimeOffset s_now = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
+
+    // A file that only has warnings, so it can still be submitted: a rule that warns, broken on four rows.
+    private static readonly PackagingFileCheck s_fourWarnings =
+        new([new PackagingFileIssue(PackagingIssueType.Warning, "59", "packaging_material_weight", [1, 2, 3, 4])]);
 
     [Fact]
     public async Task A_resubmission_round_trips_with_its_files_cycles_and_outbox()
@@ -21,7 +27,7 @@ public sealed class PackagingDatabaseTest(ServiceFixture fixture) : ServiceTestB
         var submission = Accepted(NewProducer());
         var file = submission.StartFileUpload(TestUsers.Producer, "token-2", s_now.AddMinutes(10)).Value;
         submission.RecordFileStored(file, new StoredFile("second.csv", "bucket", "upload/second"), s_now.AddMinutes(11));
-        Assert.True(submission.RecordFileValidated(file, new PackagingFileCheck(0, 4), s_now.AddMinutes(12)).IsSuccess);
+        Assert.True(submission.RecordFileValidated(file, s_fourWarnings, s_now.AddMinutes(12)).IsSuccess);
         Assert.True(submission.RecordResubmissionFeePayment("PAY-123", s_now.AddMinutes(13)).IsSuccess);
 
         await using (var context = CreateContext())
@@ -184,6 +190,40 @@ public sealed class PackagingDatabaseTest(ServiceFixture fixture) : ServiceTestB
             submitSavesFirst ? PackagingSubmissionStatus.SubmittedToRegulator : PackagingSubmissionStatus.InProgress,
             loaded.Status);
         Assert.Equal(submitSavesFirst, loaded.Files.Single(f => f.Id == newUpload.Id).IsNotSent);
+    }
+
+    /// <summary>The uploader can repeat its callback while the first is still being validated.</summary>
+    [Fact]
+    public async Task Two_requests_that_validate_the_same_file_record_its_issues_once()
+    {
+        var submission = Started(NewProducer());
+        var fileId = submission.Files.Single().Id;
+        submission.RecordFileStored(submission.Files.Single(), new StoredFile("first.csv", "bucket", "upload/first"), s_now.AddMinutes(1));
+        await using (var context = CreateContext())
+        {
+            context.PackagingSubmissions.Add(submission);
+            await context.SaveChangesAsync(Ct);
+        }
+
+        var check = new PackagingFileCheck([new PackagingFileIssue(PackagingIssueType.Error, "01", "organisation_id", [1, 3])]);
+        await using var firstContext = CreateContext();
+        await using var secondContext = CreateContext();
+        var repositories = new[] { new PackagingSubmissionRepository(firstContext), new PackagingSubmissionRepository(secondContext) };
+        foreach (var repository in repositories)
+        {
+            var loaded = (await repository.GetAsync(submission.Id, Ct))!;
+            Assert.True(loaded.RecordFileValidated(loaded.Files.Single(), check, s_now.AddMinutes(2)).IsSuccess);
+            repository.AddFileIssues(fileId, check.Issues);
+        }
+
+        Assert.True((await repositories[0].SaveChangesAsync(Ct)).IsSuccess);
+        Assert.Equal("packaging.concurrent_change", (await repositories[1].SaveChangesAsync(Ct)).Error?.Code);
+
+        // What the first saved is there once, with every row: the list of rows comes back as it was written.
+        await using var read = CreateContext();
+        var issue = await read.SubmissionFileIssues.SingleAsync(issue => issue.SubmissionFileId == fileId, Ct);
+        Assert.Equal(("01", PackagingIssueType.Error, "organisation_id", 2), (issue.Code, issue.IssueType, issue.ColumnName, issue.IssueCount));
+        Assert.Equal([1, 3], issue.RowNumbers);
     }
 
     [Fact]

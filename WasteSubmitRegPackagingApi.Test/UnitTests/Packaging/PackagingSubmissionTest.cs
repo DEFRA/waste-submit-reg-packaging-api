@@ -6,8 +6,11 @@ namespace WasteSubmitRegPackagingApi.Test.UnitTests.Packaging;
 public class PackagingSubmissionTest
 {
     private static readonly StoredFile s_stored = new("packaging.csv", "bucket", "upload/file");
-    private static readonly PackagingFileCheck s_withErrors = new(ErrorCount: 3, WarningCount: 0);
-    private static readonly PackagingFileCheck s_withWarnings = new(ErrorCount: 0, WarningCount: 2);
+    // Three errors, and two warnings: each a rule broken on that many rows.
+    private static readonly PackagingFileCheck s_withErrors =
+        new([new PackagingFileIssue(PackagingIssueType.Error, "01", "organisation_id", [1, 2, 3])]);
+    private static readonly PackagingFileCheck s_withWarnings =
+        new([new PackagingFileIssue(PackagingIssueType.Warning, "59", "packaging_material_weight", [1, 2])]);
     private static readonly TimeSpan s_timeout = TimeSpan.FromMinutes(4);
 
     private DateTimeOffset _now = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
@@ -211,6 +214,47 @@ public class PackagingSubmissionTest
         Assert.True(first.IsSuccess);
         Assert.Equal("packaging.file_not_awaiting_validation", second.Error?.Code);
         Assert.Equal(PackagingFileStatus.Invalid, file.Status);
+    }
+
+    [Fact]
+    public void A_file_that_could_not_be_validated_goes_on_waiting_until_the_last_try()
+    {
+        var submission = Started(out var file);
+        submission.RecordFileStored(file, s_stored, Later());
+
+        for (var attempt = 1; attempt < SubmissionFile.MaxValidationAttempts; attempt++)
+            Assert.True(submission.RecordFileValidationFailed(file).IsSuccess);
+
+        Assert.Equal(PackagingFileStatus.Validating, file.Status);
+        Assert.Equal(SubmissionFile.MaxValidationAttempts - 1, file.ValidationAttempts);
+        Assert.Null(file.RejectionCode);
+        Assert.Equal(PackagingNextStep.AwaitFileCheck, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void A_file_that_could_not_be_validated_in_the_last_try_is_rejected_so_it_is_uploaded_again()
+    {
+        var submission = Started(out var file);
+        submission.RecordFileStored(file, s_stored, Later());
+
+        for (var attempt = 1; attempt <= SubmissionFile.MaxValidationAttempts; attempt++)
+            Assert.True(submission.RecordFileValidationFailed(file).IsSuccess);
+
+        Assert.Equal(PackagingFileStatus.Rejected, file.Status);
+        Assert.Equal("FILE_UPLOAD_FAILED", file.RejectionCode);
+        Assert.Equal(PackagingNextStep.UploadFile, submission.NextStep(_now));
+    }
+
+    [Fact]
+    public void A_failed_try_is_only_counted_on_a_file_that_is_waiting_for_validation()
+    {
+        var submission = Started(out var file);
+        Validated(submission, file, PackagingFileCheck.Passed);
+
+        var counted = submission.RecordFileValidationFailed(file);
+
+        Assert.Equal("packaging.file_not_awaiting_validation", counted.Error?.Code);
+        Assert.Equal((PackagingFileStatus.Valid, 0), (file.Status, file.ValidationAttempts));
     }
 
     [Fact]

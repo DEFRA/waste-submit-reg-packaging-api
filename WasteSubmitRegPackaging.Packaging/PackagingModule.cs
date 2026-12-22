@@ -23,6 +23,7 @@ public static class PackagingModule
         services.AddOptions<PackagingOptions>().BindConfiguration("Packaging").ValidateDataAnnotations().ValidateOnStart();
 
         services.AddScoped<IPackagingFileValidator, PackagingFileValidator>();
+        services.AddHostedService<PackagingFileValidationWorker>();
         services.AddValidation();
 
         // Reading packaging files from S3, to validate and download them, and writing the rows of submitted ones in the background.

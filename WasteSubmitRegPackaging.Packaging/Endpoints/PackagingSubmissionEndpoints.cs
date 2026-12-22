@@ -11,7 +11,6 @@ using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingRegu
 using WasteSubmitRegPackaging.Packaging.Application.Commands.RecordPackagingResubmissionFeePayment;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.StartPackagingFileUpload;
 using WasteSubmitRegPackaging.Packaging.Application.Commands.SubmitPackagingSubmission;
-using WasteSubmitRegPackaging.Packaging.Application.Commands.ValidatePackagingFile;
 using WasteSubmitRegPackaging.Packaging.Application.Queries.GetPackagingFileContent;
 using WasteSubmitRegPackaging.Packaging.Application.Queries.GetPackagingSubmission;
 using WasteSubmitRegPackaging.Packaging.Domain;
@@ -244,7 +243,6 @@ internal static class PackagingSubmissionEndpoints
         string token,
         PackagingFileScanResultRequest request,
         [FromServices] ICommandHandler<RecordPackagingFileScanResultCommand, Unit> handler,
-        [FromServices] ICommandHandler<ValidatePackagingFileCommand, Unit> validate,
         CancellationToken cancellationToken)
     {
         // A callback whose form has no "file" is recorded as rejected, like any other file that wasn't stored. It
@@ -263,17 +261,9 @@ internal static class PackagingSubmissionEndpoints
                 request.Metadata?.UploadReference, file?.ContentType, file?.DetectedContentType),
             cancellationToken);
 
-        if (result.IsFailure)
-            return result.Error.ToProblem();
-
-        // PLACEHOLDER trigger for validation. The file is stored and saved as Validating; validating it is a separate
-        // command, started here until there is a background worker to call it: then delete this line. Nothing else
-        // changes. The uploader waits while the whole file is read, which takes seconds for the largest. The result
-        // isn't its concern: a file that is no longer Validating (a repeated callback) is simply left alone.
-        if (stored is not null)
-            await validate.HandleAsync(new ValidatePackagingFileCommand(fileId), cancellationToken);
-
-        return TypedResults.NoContent();
+        // A stored file is now Validating, and PackagingFileValidationWorker picks it up. It isn't validated here: the
+        // uploader waits for this answer, and holds up other services' callbacks while it does.
+        return result.IsSuccess ? TypedResults.NoContent() : result.Error.ToProblem();
     }
 
     private static async Task<Results<Ok<PackagingSubmissionView>, ProblemHttpResult>> RecordPackagingResubmissionFeePayment(

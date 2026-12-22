@@ -28,14 +28,39 @@ internal enum PackagingDataColumnType
     BigInteger
 }
 
+/// <summary>One data row of a packaging file as it was written, before any value is checked.</summary>
+/// <param name="RowNumber">The row's place in the file: 1 is the first row after the header.</param>
+/// <param name="Values">
+/// One value per column of <see cref="PackagingDataFile.Columns"/>, in that order. Null when the file has no such
+/// column, or the value is empty or only spaces. Spaces around a value are kept.
+/// </param>
+internal sealed record PackagingFileRow(int RowNumber, IReadOnlyList<string?> Values)
+{
+    public string? OrganisationId => Values[0];
+    public string? SubsidiaryId => Values[1];
+    public string? OrganisationSize => Values[2];
+    public string? SubmissionPeriod => Values[3];
+    public string? PackagingActivity => Values[4];
+    public string? PackagingType => Values[5];
+    public string? PackagingClass => Values[6];
+    public string? PackagingMaterial => Values[7];
+    public string? PackagingMaterialSubtype => Values[8];
+    public string? FromCountry => Values[9];
+    public string? ToCountry => Values[10];
+    public string? PackagingMaterialWeight => Values[11];
+    public string? PackagingMaterialUnits => Values[12];
+    public string? TransitionalPackagingUnits => Values[13];
+    public string? RamRagRating => Values[14];
+}
+
 /// <param name="Name">The header name in the file, and the column name in <c>pkg_packaging_data_row</c>.</param>
 internal sealed record PackagingDataColumn(string Name, PackagingDataColumnType Type);
 
 /// <summary>
 /// Reads a packaging data (POM) CSV file row by row, so a large file is never held in memory.
+/// <see cref="ReadRowsAsync"/> gives every value as text and checks none: validation reads the rows with it.
 /// <see cref="ReadAsync"/> gives the values as the rows table holds them, so the only thing it checks about a value
-/// is that a number column holds a whole number. <see cref="ReadTextAsync"/> gives every value as text and checks
-/// none: <see cref="PackagingFileValidator"/> uses it to check that a file can be parsed.
+/// is that a number column holds a whole number.
 /// </summary>
 internal static class PackagingDataFile
 {
@@ -67,32 +92,32 @@ internal static class PackagingDataFile
 
     /// <exception cref="InvalidDataException">
     /// The file has no header, its header has none of the columns, a quotation mark is out of place or never closed,
-    /// or a number column holds something that is not a whole number.
+    /// a row has fewer values than there are columns, or a number column holds something that is not a whole number.
     /// </exception>
     public static async IAsyncEnumerable<PackagingDataRow> ReadAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (var row in ReadTextAsync(content, cancellationToken))
+        await foreach (var row in ReadRowsAsync(content, cancellationToken))
         {
             var values = new object?[Columns.Count];
             for (var i = 0; i < Columns.Count; i++)
-                values[i] = row.Values[i] is string value ? Typed(value, Columns[i], row.RowNumber) : null;
+                values[i] = row.Values[i] is { } value ? Typed(value, Columns[i], row.RowNumber) : null;
 
-            yield return row with { Values = values };
+            yield return new PackagingDataRow(row.RowNumber, values);
         }
     }
 
     /// <summary>The rows with every value as text, whatever its column's type. No value is checked.</summary>
     /// <exception cref="InvalidDataException">
-    /// The file has no header, its header has none of the columns, or a quotation mark is out of place or never closed.
+    /// The file has no header, its header has none of the columns, a quotation mark is out of place or never closed,
+    /// or a row has fewer values than there are columns.
     /// </exception>
-    public static async IAsyncEnumerable<PackagingDataRow> ReadTextAsync(
+    public static async IAsyncEnumerable<PackagingFileRow> ReadRowsAsync(
         Stream content, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var configuration = new CsvConfiguration(CultureInfo.InvariantCulture)
         {
             PrepareHeaderForMatch = args => args.Header.Trim().ToLowerInvariant(),
-            MissingFieldFound = null,
             BadDataFound = _ => throw BadQuotes(),
             MaxFieldSize = MaxValueLength
         };
@@ -114,14 +139,21 @@ internal static class PackagingDataFile
             cancellationToken.ThrowIfCancellationRequested();
 
             rowNumber++;
-            var values = new object?[Columns.Count];
+
+            // EPR's reader refuses a row with fewer values than the header has columns, and with it the whole file.
+            // More values than columns are ignored, there and here.
+            if (csv.Parser.Count < csv.HeaderRecord!.Length)
+                throw new InvalidDataException(
+                    $"Row {rowNumber} of the packaging file has fewer values than there are columns.");
+
+            var values = new string?[Columns.Count];
             for (var i = 0; i < Columns.Count; i++)
             {
                 var value = present[i] ? csv.GetField(Columns[i].Name) : null;
                 values[i] = string.IsNullOrWhiteSpace(value) ? null : value;
             }
 
-            yield return new PackagingDataRow(rowNumber, values);
+            yield return new PackagingFileRow(rowNumber, values);
         }
     }
 

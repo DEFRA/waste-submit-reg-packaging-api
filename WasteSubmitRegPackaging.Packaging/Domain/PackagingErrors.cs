@@ -84,5 +84,11 @@ internal interface IPackagingSubmissionRepository
 
     void Add(PackagingSubmission submission);
 
+    /// <summary>
+    /// Adds what validating a file found, to be saved with the result on the file. If another request has already
+    /// saved the file's issues, saving is a Conflict.
+    /// </summary>
+    void AddFileIssues(Guid fileId, IReadOnlyList<PackagingFileIssue> issues);
+
     Task<Result> SaveChangesAsync(CancellationToken cancellationToken);
 }

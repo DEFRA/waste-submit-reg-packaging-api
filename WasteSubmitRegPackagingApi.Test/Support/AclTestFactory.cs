@@ -27,7 +27,9 @@ public sealed class AclTestFactory(IReadOnlyDictionary<string, string?>? extraSe
         builder.UseSetting($"Acl:Clients:{ReadOnlyClientId}:Secret", Secret);
         builder.UseSetting($"Acl:Clients:{ReadOnlyClientId}:Scopes:0", "read");
 
-        // No background work during a test: a test that wants a submitted file's rows written runs the worker itself.
+        // No background work during a test: a test that wants a file validated, or a submitted file's rows written, runs
+        // the worker itself.
+        builder.UseSetting("Packaging:ValidationPollSeconds", "3600");
         builder.UseSetting("Packaging:DataExtractionEnabled", "false");
 
         foreach (var (key, value) in extraSettings ?? new Dictionary<string, string?>())

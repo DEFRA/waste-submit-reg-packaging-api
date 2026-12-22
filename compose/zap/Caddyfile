@@ -1,0 +1,13 @@
+# HTTPS in front of the API for OWASP ZAP's scan (compose.zap.yml), as CDP serves it: ZAP reaches the API at
+# https://api-tls:8443. Over plain HTTP, ZAP flags the API key (HTTP Basic) as readable on the wire (rule 10105), which
+# only the compose stack does.
+{
+	# Java, and so ZAP, sends no SNI for a host name without a dot, so Caddy is told which certificate to use.
+	default_sni api-tls
+}
+
+api-tls:8443 {
+	# A certificate from Caddy's own local CA, which ZAP accepts.
+	tls internal
+	reverse_proxy your-backend:8085
+}
