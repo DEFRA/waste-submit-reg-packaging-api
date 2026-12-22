@@ -813,6 +813,28 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     }
 
     [Fact]
+    public async Task A_file_with_errors_uploaded_after_a_valid_one_stops_either_being_submitted()
+    {
+        var fileStore = new FakePackagingFileStore(Csv);
+        await using var app = App(fileStore);
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var valid = await CheckedUploadAsync(app, client, producer);
+        Assert.Equal(("SubmitToRegulator", "Valid", null), await ProgressAsync(client, valid));
+
+        fileStore.Content = Columns + "\n" + Row("12345");
+        var withErrors = await CheckedUploadAsync(app, client, producer);
+
+        Assert.Equal(("FixErrors", "Invalid", null), await ProgressAsync(client, withErrors));
+        foreach (var upload in new[] { valid, withErrors })
+        {
+            var submit = await SubmitAsync(client, upload);
+            Assert.Equal(HttpStatusCode.Conflict, submit.StatusCode);
+            Assert.Equal("packaging.step_not_available", await Code(submit));
+        }
+    }
+
+    [Fact]
     public async Task Every_row_in_error_is_recorded_however_many_and_the_total_on_the_file_is_right()
     {
         // More than EPR lists for a file (1,000).

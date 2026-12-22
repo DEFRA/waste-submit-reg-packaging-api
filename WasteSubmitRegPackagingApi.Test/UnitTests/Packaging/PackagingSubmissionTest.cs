@@ -443,22 +443,6 @@ public class PackagingSubmissionTest
     }
 
     [Fact]
-    public void A_file_with_errors_after_a_valid_one_stops_either_being_submitted()
-    {
-        var submission = Started(out var valid);
-        Validated(submission, valid, PackagingFileCheck.Passed);
-        var withErrors = submission.StartFileUpload(TestUsers.Producer, "token-2", Later()).Value;
-        Validated(submission, withErrors, s_withErrors);
-
-        var submittedValid = submission.SubmitToRegulator(TestUsers.Producer, valid.Id, "A Producer", Later());
-        var submittedWithErrors = submission.SubmitToRegulator(TestUsers.Producer, withErrors.Id, "A Producer", Later());
-
-        Assert.Equal(PackagingNextStep.FixErrors, submission.NextStep(_now));
-        Assert.Equal("packaging.step_not_available", submittedValid.Error?.Code);
-        Assert.Equal("packaging.step_not_available", submittedWithErrors.Error?.Code);
-    }
-
-    [Fact]
     public void A_file_cannot_be_uploaded_while_the_regulator_is_deciding()
     {
         var submission = Submitted();
