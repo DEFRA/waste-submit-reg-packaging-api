@@ -19,16 +19,20 @@ environments.
 | `GET /packaging/submissions/{packagingSubmissionId}` | The frontend, for the status and the next step |
 | `POST /packaging/file-uploads/{fileId}/scan-result/{token}` | The CDP uploader, with the result |
 
-- [The journey](#the-journey)
-- [The three tables](#the-three-tables)
-- [The status](#the-status)
-- [The next step](#the-next-step)
-- [Uploading a file](#uploading-a-file)
-- [Validating a file](#validating-a-file)
-- [Resubmission and the fee step](#resubmission-and-the-fee-step)
-- [What is a placeholder, and what is left out](#what-is-a-placeholder-and-what-is-left-out)
-- [Adding a step](#adding-a-step)
-- [If the CSV file is replaced by screens](#if-the-csv-file-is-replaced-by-screens)
+- [The packaging data workflow](#the-packaging-data-workflow)
+  - [The journey](#the-journey)
+  - [The three tables](#the-three-tables)
+  - [The status](#the-status)
+  - [The next step](#the-next-step)
+  - [Uploading a file](#uploading-a-file)
+    - [One upload at a time, and a time limit for its result](#one-upload-at-a-time-and-a-time-limit-for-its-result)
+  - [Validating a file](#validating-a-file)
+    - [Errors and warnings](#errors-and-warnings)
+  - [Writing the submitted file's rows](#writing-the-submitted-files-rows)
+  - [Resubmission and the fee step](#resubmission-and-the-fee-step)
+  - [What is a placeholder, and what is left out](#what-is-a-placeholder-and-what-is-left-out)
+  - [Adding a step](#adding-a-step)
+  - [If the CSV file is replaced by screens](#if-the-csv-file-is-replaced-by-screens)
 
 ## The journey
 
@@ -341,8 +345,7 @@ warnings, and a first submission has no fee step, so the next step after the upl
 3. Add a `PackagingNextStep` value **only if the producer has to do something new**, and place it in `NextStep()`.
 4. Add the command and handler (one folder under `Application/Commands/`), the request and the endpoint.
 5. Add a changeset for any new column, and its mapping in `PackagingDbContext.cs`.
-6. Add tests: the rule in `UnitTests/Packaging/PackagingSubmissionTest.cs`, the endpoint in
-   `ServiceTests/Packaging/PackagingSubmissionEndpointsTest.cs`.
+6. Add tests: in `ServiceTests/Packaging/PackagingSubmissionEndpointsTest.cs`.
 7. Update this page.
 
 ## If the CSV file is replaced by screens
