@@ -9,7 +9,7 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Fees;
 /// The fee rates the changelog seeds, read through the real handler on Postgres. These are the parity checks
 /// against epr-payment-service's rates. Needs Docker; skips without it.
 /// </summary>
-public sealed class FeesDatabaseTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
+public sealed class FeesDatabaseTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
     [Theory]
     [InlineData(Submitter.Producer, RegulatorNation.England, "2025-06-01T12:00:00Z", 0, 71400, 45)]
@@ -19,7 +19,6 @@ public sealed class FeesDatabaseTest(ChangelogDatabase database) : IClassFixture
     public async Task The_seeded_resubmission_rates_give_the_payment_services_fees(
         Submitter submitter, RegulatorNation regulator, string date, int members, decimal total, int rateId)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
         var handler = new CalculatePackagingResubmissionFeeHandler(context);
 
@@ -34,7 +33,6 @@ public sealed class FeesDatabaseTest(ChangelogDatabase database) : IClassFixture
     [Fact]
     public async Task A_resubmission_date_before_the_first_rate_is_a_validation_error()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var result = await new CalculatePackagingResubmissionFeeHandler(context).HandleAsync(new CalculatePackagingResubmissionFeeQuery(
@@ -48,7 +46,6 @@ public sealed class FeesDatabaseTest(ChangelogDatabase database) : IClassFixture
     public async Task No_two_rates_for_the_same_fee_and_regulator_overlap()
     {
         // Stands in for an EXCLUDE constraint, which would need the btree_gist extension.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var overlaps = await context.Database.SqlQuery<int>($"""
@@ -69,11 +66,10 @@ public sealed class FeesDatabaseTest(ChangelogDatabase database) : IClassFixture
     [Fact]
     public async Task Fee_rates_cannot_be_changed_by_the_app()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync(TestContext.Current.CancellationToken));
     }
 
-    private FeesDbContext CreateContext() => new(database.Options<FeesDbContext>());
+    private FeesDbContext CreateContext() => new(Fixture.Options<FeesDbContext>());
 }

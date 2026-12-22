@@ -20,20 +20,18 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Packaging;
 /// The packaging workflow called over HTTP, as the frontend, the CDP uploader and the regulator frontend would, through
 /// the real host, handlers and Postgres built from the changelog, on the periods it seeds. Only S3 is substituted:
 /// every stored file has the same content.
-/// Each test uses its own organisation, so they don't share a submission. Needs Docker; skips without it.
+/// Each test uses its own organisation, so they don't share a submission. Most use the shared host
+/// (<see cref="ServiceFixture.App"/>). Needs Docker; skips without it.
 /// </summary>
-public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
+public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
     // "July to December 2025".
     private const int PeriodId = 6;
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     [Fact]
     public async Task A_period_with_no_upload_yet_has_no_submission()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
 
@@ -46,8 +44,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_first_submission_goes_from_upload_to_accepted()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
 
@@ -106,8 +103,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_second_upload_for_the_same_period_uses_the_same_submission()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
 
@@ -123,8 +119,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     public async Task Starting_an_upload_again_before_a_file_is_sent_gives_the_same_file_and_callback()
     {
         // The frontend starts an upload each time it shows the upload page, so a refresh must not add a file.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
 
@@ -141,8 +136,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         // The upload page is shown twice before either file is known to have been sent: in a second tab, or by another
         // user of the organisation. Both uploads have the same file row and callback. The first report is kept, the
         // second changes nothing, and uploadReference tells each caller whether the file kept is its own.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var first = await StartUploadAsync(client, producer);
@@ -165,8 +159,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_resubmission_after_acceptance_needs_a_payment_reference_before_it_can_be_submitted()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         var complianceSchemeId = Guid.NewGuid();
         using var client = Client(app, producer);
@@ -203,8 +196,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_first_submission_has_no_fee_to_pay()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -221,8 +213,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_file_the_uploader_rejects_is_recorded_and_the_producer_uploads_again()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -261,8 +252,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [InlineData("Packaging Data.CSV", "Valid", null)]
     public async Task A_stored_file_is_only_kept_if_it_is_named_as_a_csv(string fileName, string status, string? rejectionCode)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -287,8 +277,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [InlineData(Columns + "\n100001,,L,2025-H2,SO,HH,P1,OT,\"Cork,,,2500,,,R\n", "80")]
     public async Task A_stored_file_that_fails_validation_says_why_and_cannot_be_submitted(string content, string rejectionCode)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App(new FakeFileStore(content));
+        await using var app = App(new FakePackagingFileStore(content));
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);
@@ -309,8 +298,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_callback_with_no_file_in_it_is_recorded_as_rejected_so_the_uploader_does_not_send_it_again()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -334,8 +322,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_callback_with_the_wrong_token_is_refused_and_changes_nothing()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -352,8 +339,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_repeated_callback_changes_nothing()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -369,8 +355,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task While_a_file_is_being_uploaded_another_upload_cannot_start()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await StartUploadAsync(client, producer);
@@ -395,7 +380,6 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task An_upload_whose_result_does_not_come_in_time_is_failed_and_a_late_report_changes_nothing()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var clock = new AdjustableTimeProvider();
         await using var app = App().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -440,8 +424,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         // The user was signed out when they sent the upload form, so the frontend can't say whether a file went to
         // the uploader. It shows the upload page again and abandons that upload. If a file did go, the uploader
         // still reports it: that report must not be recorded, nor taken for the result of the upload started since.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var abandoned = await StartUploadAsync(client, producer);
@@ -473,8 +456,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     {
         // Showing the upload page starts an upload. Going back to it, or opening it and leaving, must not undo a file
         // that has already been checked.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var checkedUpload = await StartUploadAsync(client, producer);
@@ -492,8 +474,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task Only_the_submissions_own_producer_can_say_a_file_was_sent()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var owner = NewProducer();
         using var ownerClient = Client(app, owner);
         var upload = await StartUploadAsync(ownerClient, owner);
@@ -515,8 +496,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     {
         // The waiting page calls file-sent each time it asks. Back to an old waiting page, or one still open, must not
         // turn an upload that has only been started into one in progress.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var checkedUpload = await StartUploadAsync(client, producer);
@@ -536,8 +516,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     public async Task Once_the_submission_has_gone_to_the_regulator_a_file_for_it_is_neither_sent_nor_stored()
     {
         // The upload page is open in a second tab when the checked file is submitted from the first.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var checkedUpload = await StartUploadAsync(client, producer);
@@ -562,8 +541,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_producer_cannot_start_or_read_a_submission_for_another_organisation()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var owner = NewProducer();
         using var ownerClient = Client(app, owner);
         var upload = await StartUploadAsync(ownerClient, owner);
@@ -581,11 +559,9 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_client_with_only_the_read_scope_cannot_start_an_upload()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        // The same database and test client as App(), without the write scope: the client can read, not write.
-        await using var readOnlyApp = new AclTestFactory(PostgresSettings.For(database.ConnectionDetails));
+        // The shared host, as a client with only the read scope: it can read, not write.
         var producer = NewProducer();
-        using var readOnly = Client(readOnlyApp, producer);
+        using var readOnly = Client(producer, readOnly: true);
 
         var start = await readOnly.PostAsJsonAsync("/packaging/submissions/file-uploads",
             new { organisationId = producer.OrganisationId, submissionPeriodId = PeriodId }, Ct);
@@ -599,8 +575,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task An_upload_for_a_period_that_does_not_exist_is_a_400()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
 
@@ -614,8 +589,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task Starting_an_upload_for_a_submission_that_is_with_the_regulator_is_refused_and_says_which_submission()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);
@@ -634,8 +608,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_file_can_be_submitted_without_a_name()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App();
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);
@@ -649,8 +622,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_producer_can_download_the_file_they_uploaded()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App(new FakeFileStore(Csv));
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);
@@ -667,8 +639,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task A_file_that_was_not_stored_or_belongs_to_another_organisation_cannot_be_downloaded()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App(new FakeFileStore(Csv));
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
 
@@ -688,8 +659,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     [Fact]
     public async Task The_rows_of_a_submitted_file_are_written_once_by_the_background_worker()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var app = App(new FakeFileStore(Csv));
+        var app = Fixture.App;
         var producer = NewProducer();
         using var client = Client(app, producer);
         var upload = await CheckedUploadAsync(app, client, producer);
@@ -720,8 +690,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         "organisation_id,packaging_material,packaging_material_weight\n100001,PL,2500\n100001,GL,\"1,250\"\n")]
     public async Task A_submitted_file_that_cannot_be_written_is_tried_a_few_times_and_then_left(string content)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        var fileStore = new FakeFileStore(Csv);
+        var fileStore = new FakePackagingFileStore(Csv);
         await using var app = App(fileStore);
         var producer = NewProducer();
         using var client = Client(app, producer);
@@ -739,24 +708,9 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         Assert.Equal("SubmittedToRegulator", body.RootElement.GetProperty("status").GetString());
     }
 
-    private const string Columns =
-        "organisation_id,subsidiary_id,organisation_size,submission_period,packaging_activity,packaging_type," +
-        "packaging_class,packaging_material,packaging_material_subtype,from_country,to_country," +
-        "packaging_material_weight,packaging_material_units,transitional_packaging_units,ram_rag_rating";
+    private const string Columns = FakePackagingFileStore.Columns;
 
-    private const string Csv =
-        Columns + "\n" +
-        "100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n" +
-        "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n";
-
-    /// <summary>Stands in for S3: every file has the same content.</summary>
-    private sealed class FakeFileStore(string content) : IPackagingFileStore
-    {
-        public string Content { get; set; } = content;
-
-        public Task<Stream> OpenReadAsync(StoredFile file, CancellationToken cancellationToken) =>
-            Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Content)));
-    }
+    private const string Csv = FakePackagingFileStore.PassingCsv;
 
     /// <summary>An upload the uploader has stored and validation has passed: ready to submit.</summary>
     private static async Task<Upload> CheckedUploadAsync(
@@ -772,7 +726,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
         $"/packaging/submissions/{upload.SubmissionId}/files/{upload.FileId}/content";
 
     /// <summary>
-    /// What the worker does on each tick: extract until nothing is waiting. The tests in this class share a database,
+    /// What the worker does on each tick: extract until nothing is waiting. The tests in a run share a database,
     /// so it also works through whatever earlier tests submitted.
     /// </summary>
     private static async Task RunWorkerAsync(WebApplicationFactory<Program> app)
@@ -785,7 +739,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
 
     private async Task<List<(int RowNumber, int? OrganisationId, string? SubsidiaryId, string? Material, long? Weight)>> DataRowsAsync(Guid fileId)
     {
-        await using var connection = new NpgsqlConnection(database.ConnectionDetails.ConnectionString);
+        await using var connection = new NpgsqlConnection(Fixture.ConnectionDetails.ConnectionString);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(
             "SELECT row_number, organisation_id, subsidiary_id, packaging_material, packaging_material_weight " +
@@ -812,7 +766,7 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
     /// <summary>Whether the submission's cycle has its data extracted, and how many tries have failed.</summary>
     private async Task<(bool Extracted, int Attempts)> ExtractionAsync(Guid submissionId)
     {
-        await using var connection = new NpgsqlConnection(database.ConnectionDetails.ConnectionString);
+        await using var connection = new NpgsqlConnection(Fixture.ConnectionDetails.ConnectionString);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(
             "SELECT data_extracted_at IS NOT NULL, data_extract_attempts FROM pkg_submission_cycle WHERE packaging_submission_id = $1",
@@ -901,44 +855,24 @@ public sealed class PackagingSubmissionEndpointsTest(ChangelogDatabase database)
 
     private static ProducerUser NewProducer() => new(Guid.NewGuid(), Guid.NewGuid());
 
+    /// <summary>A host of its own, for a test that needs a different file store or clock from the shared host.</summary>
     /// <param name="fileStore">What stands in for S3. By default, every file is one that passes validation.</param>
     private WebApplicationFactory<Program> App(IPackagingFileStore? fileStore = null)
     {
-        var settings = new Dictionary<string, string?>(PostgresSettings.For(database.ConnectionDetails))
+        var settings = new Dictionary<string, string?>(PostgresSettings.For(Fixture.ConnectionDetails))
         {
             [$"Acl:Clients:{AclTestFactory.ClientId}:Scopes:1"] = "write"
         };
 
         return new AclTestFactory(settings).WithWebHostBuilder(builder => builder.ConfigureTestServices(
-            services => services.Replace(ServiceDescriptor.Scoped(_ => fileStore ?? new FakeFileStore(Csv)))));
+            services => services.Replace(ServiceDescriptor.Scoped(_ => fileStore ?? new FakePackagingFileStore(Csv)))));
     }
 
-    private static HttpClient Client(WebApplicationFactory<Program> app, ProducerUser producer) => Client(app, new Dictionary<string, string>
-    {
-        [UserHeaders.UserId] = producer.UserId.ToString(),
-        [UserHeaders.Type] = "Producer",
-        [UserHeaders.OrganisationId] = producer.OrganisationId.ToString()
-    });
+    private static HttpClient Client(WebApplicationFactory<Program> app, ProducerUser producer) =>
+        ServiceFixture.Client(app, producer);
 
-    private static HttpClient Client(WebApplicationFactory<Program> app, Dictionary<string, string> userHeaders)
-    {
-        var client = app.CreateClient();
-        client.DefaultRequestHeaders.Authorization = AclTestFactory.Basic(AclTestFactory.ClientId, AclTestFactory.Secret);
-
-        foreach (var (name, value) in userHeaders)
-            client.DefaultRequestHeaders.Add(name, value);
-
-        return client;
-    }
-
-    private static async Task<JsonDocument> Json(HttpResponseMessage response) =>
-        JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
-
-    private static async Task<string?> Code(HttpResponseMessage response)
-    {
-        using var problem = await Json(response);
-        return problem.RootElement.GetProperty("errorCode").GetString();
-    }
+    private static HttpClient Client(WebApplicationFactory<Program> app, Dictionary<string, string> userHeaders) =>
+        ServiceFixture.Client(app, userHeaders);
 
     /// <summary>The real time, moved on by however much a test has waited.</summary>
     private sealed class AdjustableTimeProvider : TimeProvider

@@ -109,7 +109,8 @@ rule.
   covers it).
 - Test classes are named `XxxTest`, `XxxEndpointsTest` or `XxxDatabaseTest`, and
   shared helpers live in `Support/` and reuse `AclTestFactory`,
-  `ChangelogDatabase` and `TestUsers`.
+  `ServiceFixture` and `TestUsers`. A service test on the database inherits
+  `ServiceTestBase`, with no `IClassFixture` or `Assert.SkipWhen` of its own.
 
 ## 9. Config and deployment
 

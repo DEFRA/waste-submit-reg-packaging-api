@@ -12,17 +12,14 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.SubmissionPeriods;
 /// changelog seeds. Only the clock is replaced, because what a submitter can see depends on the date. Every rule
 /// for who sees what, and when, is in SubmissionPeriodsDatabaseTest. Needs Docker; skips without it.
 /// </summary>
-public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
+public sealed class SubmissionPeriodsEndpointsTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
     // 15 December 2026: everything up to July to December 2026 is visible; that one isn't open until 1 January 2027.
     private static readonly DateTimeOffset s_midDecember2026 = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     [Fact]
     public async Task Every_packaging_submission_period_is_returned_with_its_data_periods()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -41,7 +38,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [Fact]
     public async Task Without_a_submitter_type_it_is_a_400_that_names_the_missing_field()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -65,7 +61,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [InlineData("submitterType=DirectProducer&producerSize=7", "validation-error", "producerSize")]
     public async Task An_unknown_submitter_type_or_producer_size_is_a_400(string query, string errorCode, string? invalidField)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -85,7 +80,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [Fact]
     public async Task A_business_rule_400_carries_its_own_error_code()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -102,7 +96,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [Fact]
     public async Task A_small_producer_gets_the_periods_that_accept_P0_as_tiles()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -130,7 +123,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [Fact]
     public async Task A_name_returns_that_one_period_with_its_dates_in_UK_time()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -153,7 +145,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     public async Task A_name_the_submitter_cannot_see_yet_returns_no_items()
     {
         // January to June 2027 isn't visible until June 2027.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -168,7 +159,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [Fact]
     public async Task A_success_may_be_cached_privately_for_5_minutes()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -182,7 +172,6 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     [Fact]
     public async Task An_error_is_not_cached()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var factory = App();
         using var client = Client(factory);
 
@@ -193,7 +182,7 @@ public sealed class SubmissionPeriodsEndpointsTest(ChangelogDatabase database) :
     }
 
     private WebApplicationFactory<Program> App() =>
-        new AclTestFactory(PostgresSettings.For(database.ConnectionDetails)).WithWebHostBuilder(builder =>
+        new AclTestFactory(PostgresSettings.For(Fixture.ConnectionDetails)).WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<TimeProvider>();
