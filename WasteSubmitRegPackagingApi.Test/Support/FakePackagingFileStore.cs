@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using WasteSubmitRegPackaging.Packaging.Application;
 using WasteSubmitRegPackaging.Packaging.Domain;
@@ -19,15 +20,28 @@ internal sealed class FakePackagingFileStore(string content = FakePackagingFileS
     public const string PassingCsv =
         Columns + "\n" +
         "100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n" +
-        "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n";
+        "100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,\n" +
+        "100001,SUB2,S,2025-H1,IM,NH,P2,OT,Cork,WS,NI,34,5600,78,G\n";
 
+    private readonly ConcurrentQueue<StoredFile> _read = new();
     private int _reads;
 
     /// <summary>What the file holds. A test changes it to stand for a file that is different when it is read again.</summary>
     public string Content { get; set; } = content;
 
-    public Task<Stream> OpenReadAsync(StoredFile file, CancellationToken cancellationToken) =>
-        Interlocked.Increment(ref _reads) <= failures
+    public List<StoredFile> TakeRead()
+    {
+        var read = new List<StoredFile>();
+        while (_read.TryDequeue(out var file))
+            read.Add(file);
+        return read;
+    }
+
+    public Task<Stream> OpenReadAsync(StoredFile file, CancellationToken cancellationToken)
+    {
+        _read.Enqueue(file);
+        return Interlocked.Increment(ref _reads) <= failures
             ? throw new IOException("S3 can't be reached.")
             : Task.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(Content)));
+    }
 }

@@ -30,6 +30,7 @@ public sealed class PackagingFileValidatorTest
         $"\uFEFF{Header}\n{Row}\n",
         $"\"{Header.Replace(",", "\",\"")}\"\n{Row}\n",
         $"{Header}\n{Row.Replace("Rigid", "\"Cork, \"\"natural\"\"\"")}\n",
+        $"{Header}\n{Row.Replace("110001", "\"110001\"")}\n",
         // A value no rule checks yet: the file passes.
         $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n"
     };
@@ -44,7 +45,17 @@ public sealed class PackagingFileValidatorTest
         $"{Header.Replace("organisation_id,subsidiary_id", "subsidiary_id,organisation_id")}\n{Row}\n",
         $"{Header.Replace("packaging_type", "packaging_kind")}\n{Row}\n",
         $"{Header.Replace("organisation_size,", "").Replace("packaging_class,", "")}\n{Row}\n",
-        new string('x', 10_000)
+        new string('x', 10_000),
+        // The right columns, not written as they must be: in capitals, with a space after each comma, and with the
+        // comma a spreadsheet leaves for an empty last column.
+        $"{Header.ToUpperInvariant()}\n{Row}\n",
+        $"{Header.Replace(",", ", ")}\n{Row}\n",
+        $"{Header},\n{Row},\n",
+        // Separated by something other than commas.
+        $"{Header}\n{Row}\n".Replace(',', ';'),
+        $"{Header}\n{Row}\n".Replace(',', '\t'),
+        // How an Excel workbook starts, whatever it is named: it is a zip file.
+        "PK\u0003\u0004\u0014[Content_Types].xml\n"
     };
 
     public static TheoryData<string> FilesWithNoData => new()

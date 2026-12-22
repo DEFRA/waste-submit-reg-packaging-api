@@ -26,6 +26,8 @@ public sealed class PackagingValidationTest
     [InlineData("10000A")]
     [InlineData("12 456")]
     [InlineData("1234.5")]
+    [InlineData("100001.0")]
+    [InlineData("12345\u00A0")] // a non-breaking space
     // EPR's rule 01 takes these, but EPR fails the file earlier, with its code 56, which isn't checked here yet.
     [InlineData(" 12345")]
     [InlineData("12345 ")]
