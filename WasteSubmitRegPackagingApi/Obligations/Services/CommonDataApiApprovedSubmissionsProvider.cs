@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.Caching.Hybrid;
 using WasteSubmitRegPackagingApi.Obligations.Models;
 
 namespace WasteSubmitRegPackagingApi.Obligations.Services;
@@ -21,47 +20,15 @@ namespace WasteSubmitRegPackagingApi.Obligations.Services;
 /// knows about organisations that submitted, so it cannot tell "this organisation doesn't exist" apart from
 /// "this organisation exists but has nothing approved this year". Flagged as an open gap in the SUB-410 plan.
 ///
-/// Each answer is cached in memory for <see cref="CacheFor"/>, as Synapse refreshes hourly (SUB-491). The call to
-/// epr-common-data-api can take up to 2 minutes in tst, longer than CDP's 60 second limit between services, so it
-/// does not stop when the caller gives up: it finishes and fills the cache, and a later retry is answered from it.
-/// Callers that arrive while it is still running wait for that same call rather than starting another, so a retry
-/// that arrives before it finishes can be cut off too. The cache is per instance: a retry that reaches another
-/// instance starts its own call.
+/// Answers are cached by the HttpClient, as epr-common-data-api's cache headers say (SUB-491): see
+/// <see cref="WasteSubmitRegPackagingApi.Utils.Http.HttpClientBuilderExtensions.AddHttpCaching"/>. The call to
+/// epr-common-data-api is never cancelled when the caller gives up, so its answer still reaches the cache.
 /// </remarks>
-public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient, HybridCache cache) : IApprovedSubmissionsProvider
+public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient) : IApprovedSubmissionsProvider
 {
-    /// <summary>How long an answer is cached.</summary>
-    private static readonly TimeSpan CacheFor = TimeSpan.FromHours(1);
-
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private static readonly HybridCacheEntryOptions CacheOptions = new() { Expiration = CacheFor, LocalCacheExpiration = CacheFor };
-
     public async Task<ItemsResponse<ProducerPackaging>?> GetProducerMaterialTotalsAsync(
-        int packagingYear,
-        Guid submitterOrganisationId,
-        CancellationToken cancellationToken) =>
-        await GetCachedAsync(
-            $"producer-material-totals:{packagingYear}:{submitterOrganisationId}",
-            token => FetchProducerMaterialTotalsAsync(packagingYear, submitterOrganisationId, token),
-            cancellationToken);
-
-    public Task<ItemsResponse<ApprovedSubmission>> GetProducerMaterialTotalsBySubmitterAsync(
-        int packagingYear,
-        CancellationToken cancellationToken) =>
-        GetCachedAsync(
-            $"producer-material-totals-by-submitter:{packagingYear}",
-            token => FetchProducerMaterialTotalsBySubmitterAsync(packagingYear, token),
-            cancellationToken);
-
-    private Task<T> GetCachedAsync<T>(string key, Func<CancellationToken, Task<T>> fetch, CancellationToken cancellationToken) =>
-        // The fetch gets no cancellation from the caller, so it outlives a caller that gives up; the pipeline's
-        // total timeout still ends it. WaitAsync lets the caller stop waiting without stopping the fetch.
-        cache.GetOrCreateAsync(key, async token => await fetch(token), CacheOptions, cancellationToken: CancellationToken.None)
-            .AsTask()
-            .WaitAsync(cancellationToken);
-
-    private async Task<ItemsResponse<ProducerPackaging>> FetchProducerMaterialTotalsAsync(
         int packagingYear,
         Guid submitterOrganisationId,
         CancellationToken cancellationToken)
@@ -79,7 +46,7 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient, Hyb
         return new ItemsResponse<ProducerPackaging> { Items = producers };
     }
 
-    private async Task<ItemsResponse<ApprovedSubmission>> FetchProducerMaterialTotalsBySubmitterAsync(
+    public async Task<ItemsResponse<ApprovedSubmission>> GetProducerMaterialTotalsBySubmitterAsync(
         int packagingYear,
         CancellationToken cancellationToken)
     {
@@ -103,7 +70,10 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient, Hyb
 
     private async Task<IReadOnlyList<ApprovedSubmissionWithObligationsRow>> GetRowsAsync(string path, CancellationToken cancellationToken)
     {
-        using var response = await httpClient.GetAsync(path, cancellationToken);
+        // The call is never given the caller's token, so it is never cancelled when the caller gives up: it finishes
+        // and its answer is cached for the caller's retry (SUB-491). The client's own timeouts still end it.
+        var call = httpClient.GetAsync(path, CancellationToken.None);
+        using var response = await WaitForAsync(call, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NoContent)
         {
@@ -113,6 +83,38 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient, Hyb
         response.EnsureSuccessStatusCode();
 
         return await response.Content.ReadFromJsonAsync<List<ApprovedSubmissionWithObligationsRow>>(JsonOptions, cancellationToken) ?? [];
+    }
+
+    /// <summary>
+    /// Waits for <paramref name="call"/> until the caller gives up, without cancelling it. If the caller gives up, the
+    /// response is disposed when it arrives, as nobody will read it.
+    /// </summary>
+    private static async Task<HttpResponseMessage> WaitForAsync(Task<HttpResponseMessage> call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await call.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = call.ContinueWith(
+                static finished =>
+                {
+                    if (finished.IsCompletedSuccessfully)
+                    {
+                        finished.Result.Dispose();
+                    }
+                    else
+                    {
+                        // Observed, so a failed call nobody waited for is not reported as an unobserved exception.
+                        _ = finished.Exception;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+            throw;
+        }
     }
 
     private static ProducerPackaging ToProducerPackaging(IGrouping<Guid, ApprovedSubmissionWithObligationsRow> producerGroup)

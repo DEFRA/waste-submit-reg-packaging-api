@@ -14,7 +14,7 @@ public class CommonDataApiApprovedSubmissionsProviderTest
         var handler = new StubHandler(json, statusCode);
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://common-data-api.test/api/submissions/") };
 
-        return (new CommonDataApiApprovedSubmissionsProvider(httpClient, CommonDataApiCacheTest.NewCache()), handler);
+        return (new CommonDataApiApprovedSubmissionsProvider(httpClient), handler);
     }
 
     [Fact]

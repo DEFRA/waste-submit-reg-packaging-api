@@ -153,15 +153,33 @@ the overall timeout with it.
 
 These are longer than CDP's 60 second limit between services on purpose (SUB-491). epr-common-data-api can take up to
 2 minutes in tst, so a caller such as Manage Obligations is cut off before the answer arrives. The call is not tied to
-the caller's request: it carries on, and its answer is cached in memory for an hour (Synapse refreshes hourly), so a
-later retry is answered from the cache. Callers that arrive while it is still running wait for that same call, so a
-retry that arrives before it finishes can be cut off too: for a 2 minute call and a caller that retries straight
-away, it is the third attempt that is answered from the cache. With 60 seconds per attempt a 2 minute call would be stopped every time and nothing would
-be cached. 3 minutes stays under the roughly 230 second limit Azure App Service puts on epr-common-data-api's requests,
-and one retry puts at most two long queries on Synapse.
+the caller's request: it carries on, and its answer is cached (see [Caching](#caching)), so a later retry is answered
+from the cache. With 60 seconds per attempt a 2 minute call would be stopped every time and nothing would be cached.
+3 minutes stays under the roughly 230 second limit Azure App Service puts on epr-common-data-api's requests, and one
+retry puts at most two long queries on Synapse.
 
-The cache is per instance. A retry that reaches another instance of this service starts its own call, so with more
-than one instance a caller may need more retries before one is answered from the cache.
+### Caching
+
+The epr-common-data-api client caches GET responses as epr-common-data-api's cache headers say (SUB-491), using
+[Meziantou.Framework.Http.Caching](https://www.nuget.org/packages/Meziantou.Framework.Http.Caching), registered by
+`AddHttpCaching`. epr-common-data-api decides how stale its answers may be: it sends `max-age=3600` on the
+approved-submissions routes, as Synapse refreshes hourly. A response with no `max-age`, or with `no-store` or
+`private`, is not kept, and neither is an error, even one sent with a `max-age`. Once an answer is stale, the cache
+revalidates it with its `ETag` or `Last-Modified` if it has one, so epr-common-data-api can answer `304 Not Modified`.
+
+- The call to epr-common-data-api is never cancelled when the caller gives up: the provider gives it no cancellation
+  token and only stops waiting. It finishes and its answer is cached for the caller's retry. The client's timeouts
+  still end it.
+- Callers that ask for the same URL while a call is running wait for that call rather than starting another. So a
+  retry that arrives before the call finishes can be cut off too: for a 2 minute call and a caller that retries
+  straight away, it is the third attempt that is answered from the cache. IHttpClientFactory replaces the client's
+  handlers every 2 minutes, and a caller that arrives after that starts its own call; the cache itself is kept.
+- The cache is in memory and per instance. A retry that reaches another instance of this service starts its own call,
+  so with more than one instance a caller may need more retries before one is answered from the cache.
+- A response over 64 MB is not kept, and the cache holds at most 256 MB, dropping the least recently used answers
+  first.
+
+`CommonDataApiCacheTest` proves these through the app, against a stand-in for epr-common-data-api.
 
 A caller of this API that gives up sooner gets no 504; the request log records it as 499.
 

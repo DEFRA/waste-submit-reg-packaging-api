@@ -133,9 +133,6 @@ static void ConfigureCommonDataApi(IServiceCollection services, IConfiguration c
     // Timeouts and retries, as Manage Obligations configures its downstream clients.
     services.AddOptions<HttpStandardResilienceOptions>(name).BindConfiguration(name);
 
-    // The provider caches each answer in memory (SUB-491). A whole year is a few MB, over HybridCache's 1 MB default.
-    services.AddHybridCache(options => options.MaximumPayloadBytes = 64 * 1024 * 1024);
-
     services
         .AddHttpClientWithTracingAndProxy<IApprovedSubmissionsProvider, CommonDataApiApprovedSubmissionsProvider>()
         .ConfigureHttpClient((serviceProvider, client) =>
@@ -143,6 +140,7 @@ static void ConfigureCommonDataApi(IServiceCollection services, IConfiguration c
             var config = serviceProvider.GetRequiredService<IOptions<CommonDataApiConfig>>().Value;
             client.BaseAddress = new Uri(config.BaseUrl.TrimEnd('/') + "/api/submissions/");
         })
+        .AddHttpCaching()
         .AddResiliencePipeline(name);
 }
 

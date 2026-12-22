@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 
 namespace WasteSubmitRegPackagingApi.Test.Support;
@@ -10,13 +11,25 @@ namespace WasteSubmitRegPackagingApi.Test.Support;
 /// <item>The first <see cref="HangingCalls"/> calls never get an answer, like a service that has stopped responding.</item>
 /// <item>Each call after that is answered with the next of <see cref="Statuses"/>, and the last one once they run out.</item>
 /// <item>A 200 carries <see cref="Body"/>; with <see cref="StallBody"/>, its headers arrive but the body never finishes.</item>
+/// <item>With <see cref="HoldAnswers"/>, every answer waits until <see cref="Release"/>, like a slow Synapse query.</item>
+/// <item>Every answer carries <see cref="CacheControl"/>, as epr-common-data-api sends <c>max-age=3600</c>.</item>
 /// </list>
+/// A call whose cancellation token fires while it waits fails, as a cancelled request would, and is counted in
+/// <see cref="CancelledCalls"/>.
 /// </summary>
 public sealed class FakeCommonDataApi : HttpMessageHandler
 {
+    private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _firstCallStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _firstCallCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _calls;
+    private int _cancelledCalls;
 
     public int HangingCalls { get; init; }
+
+    public bool HoldAnswers { get; init; }
+
+    public string? CacheControl { get; init; }
 
     public IReadOnlyList<HttpStatusCode> Statuses { get; init; } = [HttpStatusCode.OK];
 
@@ -27,12 +40,37 @@ public sealed class FakeCommonDataApi : HttpMessageHandler
     /// <summary>Every call made, the hanging ones included.</summary>
     public int Calls => _calls;
 
+    /// <summary>The calls cancelled while waiting for their answer.</summary>
+    public int CancelledCalls => _cancelledCalls;
+
+    public Task FirstCallStarted => _firstCallStarted.Task;
+
+    public Task FirstCallCancelled => _firstCallCancelled.Task;
+
+    /// <summary>Lets every held answer go, and every answer after it.</summary>
+    public void Release() => _release.TrySetResult();
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var call = Interlocked.Increment(ref _calls);
-        if (call <= HangingCalls)
+        _firstCallStarted.TrySetResult();
+        try
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            if (call <= HangingCalls)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            if (HoldAnswers)
+            {
+                await _release.Task.WaitAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Increment(ref _cancelledCalls);
+            _firstCallCancelled.TrySetResult();
+            throw;
         }
 
         var answered = call - HangingCalls;
@@ -49,6 +87,11 @@ public sealed class FakeCommonDataApi : HttpMessageHandler
         {
             // An error body the caller must never see.
             response.Content = new StringContent("upstream detail that must not reach the caller");
+        }
+
+        if (CacheControl is not null)
+        {
+            response.Headers.CacheControl = CacheControlHeaderValue.Parse(CacheControl);
         }
 
         return response;
