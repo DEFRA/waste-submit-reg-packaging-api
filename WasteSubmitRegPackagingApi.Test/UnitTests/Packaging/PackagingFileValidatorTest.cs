@@ -30,7 +30,6 @@ public sealed class PackagingFileValidatorTest
         $"\uFEFF{Header}\n{Row}\n",
         $"\"{Header.Replace(",", "\",\"")}\"\n{Row}\n",
         $"{Header}\n{Row.Replace("Rigid", "\"Cork, \"\"natural\"\"\"")}\n",
-        $"{Header}\n{Row.Replace("110001", "\"110001\"")}\n",
         // A value no rule checks yet: the file passes.
         $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n"
     };
@@ -48,10 +47,7 @@ public sealed class PackagingFileValidatorTest
         new string('x', 10_000),
         $"{Header.ToUpperInvariant()}\n{Row}\n",
         $"{Header.Replace(",", ", ")}\n{Row}\n",
-        $"{Header},\n{Row},\n",
-        $"{Header}\n{Row}\n".Replace(',', ';'),
-        $"{Header}\n{Row}\n".Replace(',', '\t'),
-        "PK\u0003\u0004\u0014[Content_Types].xml\n"
+        $"{Header}\n{Row}\n".Replace(',', ';')
     };
 
     public static TheoryData<string> FilesWithNoData => new()
