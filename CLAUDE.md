@@ -15,7 +15,7 @@ especially "Where to put new code", "Anatomy of a use case" and "Adding a use ca
   recommend one with a reason. Copying MO is a choice, not the default. Keep MO-consistent only what other services
   rely on: cdp-app-config shapes, header names, client ids.
 - **Stop if it grows.** If a simple requirement needs more than about 200 lines or 5 files, stop and say why before
-  continuing.
+  continuing. Prefer final files of fewer than 500 lines.
 - **Copy an existing slice for domain use cases.** Don't invent a new structure. Reference slices:
   - a command: `Registration/Application/Commands/RecordRegulatorDecision/`
   - a query: `Registration/Application/Queries/GetRegistrationSubmission/`

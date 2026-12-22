@@ -127,4 +127,3 @@ rule.
 - No extra hardening, settings or abstractions the requirement didn't ask for.
 - Remove dead code, leftover debug output and commented-out blocks.
 - Files should not contain more than 500 lines.
-- Adhere to clean code and SOLID principles.
