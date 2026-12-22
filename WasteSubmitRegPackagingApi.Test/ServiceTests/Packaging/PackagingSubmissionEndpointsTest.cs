@@ -246,7 +246,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         Assert.Equal(JsonValueKind.Null, file.GetProperty("uploadReference").ValueKind);
         Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
 
-        // The uploader's words are kept for the record.
         var recorded = await FileAsync(upload.FileId);
         Assert.Equal(("Rejected", "FILE_VIRUS", "The selected file contains a virus"), (recorded.Status, recorded.RejectionCode, recorded.RejectionReason));
         Assert.True(recorded.WasScanned);
@@ -298,7 +297,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         Assert.Equal(1, file.GetProperty("errorCount").GetInt32());
         Assert.Equal(0, file.GetProperty("warningCount").GetInt32());
 
-        // One issue about the whole file, and why it failed, in words, for the record.
         Assert.Equal([("Error", rejectionCode, null, 1, "")], await IssuesAsync(upload.FileId));
         var recorded = await FileAsync(upload.FileId);
         Assert.Equal(("Invalid", rejectionCode), (recorded.Status, recorded.RejectionCode));
@@ -672,12 +670,9 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         Assert.Equal("packaging.not_your_organisation", await Code(forbidden));
     }
 
-    // S3 is substituted, and gives any file the same content. So this checks where each reader looks for the file: in the
-    // place the uploader reported, which each of them reads back from the database.
     [Fact]
     public async Task A_file_is_read_from_where_the_uploader_said_it_is()
     {
-        // The tests in this class share a database, so a worker can read another test's file: this one is found by its name.
         var expected = new StoredFile($"{Guid.NewGuid()}.csv", "waste-submit-packaging-files", $"{Guid.NewGuid()}/{Guid.NewGuid()}");
         var fileStore = new FakePackagingFileStore(Csv);
         await using var app = App(fileStore);
@@ -706,7 +701,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     [Fact]
     public async Task Every_column_of_a_submitted_file_is_written_under_its_own_name()
     {
-        // No two values are the same, so one in another's column is seen.
         const string row = "100001,SUB1,L,2025-H2,SO,HDC,P1,OT,Cork,EN,SC,12,3400,56,G";
         await using var app = App(new FakePackagingFileStore($"{Columns}\n{row}\n"));
         var producer = NewProducer();
@@ -827,7 +821,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         Assert.Equal([("Error", "01", "organisation_id", 1, "2")], await IssuesAsync(failed.FileId));
         Assert.Equal((1, 0), await IssueTotalsAsync(failed.FileId));
 
-        // Only the corrected file can go to the regulator.
         var submitFailed = await SubmitAsync(client, failed);
         Assert.Equal(HttpStatusCode.Conflict, submitFailed.StatusCode);
         Assert.Equal("packaging.file_not_current", await Code(submitFailed));
@@ -1022,7 +1015,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         return rows;
     }
 
-    /// <summary>The file's one row as it is stored: the value under each of <see cref="Columns"/>, in that order.</summary>
     private async Task<List<string?>> OnlyDataRowAsync(Guid fileId)
     {
         await using var connection = new NpgsqlConnection(Fixture.ConnectionDetails.ConnectionString);
@@ -1043,7 +1035,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         return values;
     }
 
-    /// <summary>The parts of the file's own row that the API doesn't give, or gives only for the latest file.</summary>
     private async Task<(string Status, string? RejectionCode, string? RejectionReason, bool WasScanned, bool WasValidated)> FileAsync(Guid fileId)
     {
         await using var connection = new NpgsqlConnection(Fixture.ConnectionDetails.ConnectionString);
