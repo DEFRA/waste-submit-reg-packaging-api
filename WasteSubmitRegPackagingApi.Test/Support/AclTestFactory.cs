@@ -14,6 +14,7 @@ public sealed class AclTestFactory(IReadOnlyDictionary<string, string?>? extraSe
     : WebApplicationFactory<Program>
 {
     public const string ClientId = "TestClient";
+    public const string ReadOnlyClientId = "ReadOnlyTestClient";
     public const string Secret = "test-secret";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -21,6 +22,10 @@ public sealed class AclTestFactory(IReadOnlyDictionary<string, string?>? extraSe
         builder.UseSetting($"Acl:Clients:{ClientId}:Type", "ApiKey");
         builder.UseSetting($"Acl:Clients:{ClientId}:Secret", Secret);
         builder.UseSetting($"Acl:Clients:{ClientId}:Scopes:0", "read");
+
+        builder.UseSetting($"Acl:Clients:{ReadOnlyClientId}:Type", "ApiKey");
+        builder.UseSetting($"Acl:Clients:{ReadOnlyClientId}:Secret", Secret);
+        builder.UseSetting($"Acl:Clients:{ReadOnlyClientId}:Scopes:0", "read");
 
         // No background work during a test: a test that wants a file validated, or a submitted file's rows written, runs
         // the worker itself.

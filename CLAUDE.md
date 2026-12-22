@@ -93,7 +93,7 @@ for auth, health, metrics, timeouts). Prefer ServiceTests over UnitTests - don't
 |---|---|---|
 | `ArchitectureTests/` | Module boundaries, and conventions every endpoint must meet | Reflection only |
 | `UnitTests/` | Outputs of complex algorithms or aggregate roots if necessary | NSubstitute |
-| `ServiceTests/` | The service running and business rules on the real handlers and the seeded data | The host in memory and Postgres from `ChangelogDatabase` |
+| `ServiceTests/` | The service running and business rules on the real handlers and the seeded data | The host in memory and Postgres from `ServiceFixture` |
 | `ContractTests/` | The v1 OpenAPI document is unchanged | The snapshot |
 
 A service test is one of two kinds, and its class name says which:
@@ -114,9 +114,16 @@ A service test is one of two kinds, and its class name says which:
   lacks the read or write policy. Don't repeat in `ContractTests/` what the v1 snapshot already pins.
 - Tests that need Docker skip without it locally and in the image build, and fail in CI (`CI=true`).
 - Shared factories, fixtures and test data go in `Support/` (no tests there). Reuse `AclTestFactory`,
-  `ChangelogDatabase` and `TestUsers` before writing a new one.
+  `ServiceFixture`, `ServiceTestBase` and `TestUsers` before writing a new one.
 - A unit test class is `XxxTest`. Keep to the two service test names above.
-- Start the host with `AclTestFactory(PostgresSettings.For(database.ConnectionDetails))`.
+- A service test on the database is `class XxxTest(ServiceFixture fixture) : ServiceTestBase(fixture)`. The base skips
+  each test without Docker, and gives `Ct`, `Client(...)` (`readOnly: true` for the read-only client), `Json(...)` and
+  `Code(...)`. Don't add `IClassFixture` or `Assert.SkipWhen` lines.
+- `ServiceFixture` is started once per test run and shared, so a test uses its own organisations and reference
+  numbers (`NewProducer()`, `RegistrationTestData.NewReferenceNumber()`).
+- Call endpoints through the shared host (`Client(...)`, or `Fixture.App`), and never dispose it. Build an
+  `AclTestFactory(PostgresSettings.For(Fixture.ConnectionDetails))` of your own only when a test needs a different
+  clock, file store, upstream or setting.
 
 Not in this repo. Both suites cover published endpoints only, and publishing an endpoint means adding it to both:
 - **waste-submit-journey-tests:** does a deployed environment work? One 200 with the expected shape per endpoint, the

@@ -8,16 +8,12 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Fees;
 /// The fee endpoint called over HTTP through the real host and handler, on the fee rates the changelog seeds.
 /// The parity checks for every rate are in FeesDatabaseTest. Needs Docker; skips without it.
 /// </summary>
-public sealed class FeesEndpointsTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
+public sealed class FeesEndpointsTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     [Fact]
     public async Task A_fee_request_with_a_bad_shape_is_a_400_validation_problem()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var factory = App();
-        using var client = Client(factory);
+        using var client = Client();
 
         var response = await client.PostAsJsonAsync("/fees/packaging-resubmission", new { memberCount = -1 }, Ct);
 
@@ -33,9 +29,7 @@ public sealed class FeesEndpointsTest(ChangelogDatabase database) : IClassFixtur
     [Fact]
     public async Task An_enum_sent_as_a_number_that_is_not_one_of_its_values_is_a_400()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var factory = App();
-        using var client = Client(factory);
+        using var client = Client();
 
         var response = await client.PostAsJsonAsync("/fees/packaging-resubmission", new
         {
@@ -55,9 +49,7 @@ public sealed class FeesEndpointsTest(ChangelogDatabase database) : IClassFixtur
     public async Task A_compliance_scheme_gets_the_seeded_rate_for_each_member_less_what_it_has_paid()
     {
         // The Welsh compliance scheme rate from 1 January 2026 is 51200 pence a member.
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var factory = App();
-        using var client = Client(factory);
+        using var client = Client();
 
         var response = await client.PostAsJsonAsync("/fees/packaging-resubmission", new
         {
@@ -80,9 +72,7 @@ public sealed class FeesEndpointsTest(ChangelogDatabase database) : IClassFixtur
     [Fact]
     public async Task A_fee_needs_no_user_headers_only_the_read_scope()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
-        await using var factory = App();
-        using var client = Client(factory);
+        using var client = Client();
 
         var response = await client.PostAsJsonAsync("/fees/packaging-resubmission",
             new { submitter = "Producer", regulator = "GB-ENG", resubmissionDate = "2025-06-01T12:00:00Z" }, Ct);
@@ -90,14 +80,5 @@ public sealed class FeesEndpointsTest(ChangelogDatabase database) : IClassFixtur
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
         Assert.Equal(71400, body.RootElement.GetProperty("totalResubmissionFee").GetDecimal());
-    }
-
-    private AclTestFactory App() => new(PostgresSettings.For(database.ConnectionDetails));
-
-    private static HttpClient Client(AclTestFactory factory)
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = AclTestFactory.Basic(AclTestFactory.ClientId, AclTestFactory.Secret);
-        return client;
     }
 }

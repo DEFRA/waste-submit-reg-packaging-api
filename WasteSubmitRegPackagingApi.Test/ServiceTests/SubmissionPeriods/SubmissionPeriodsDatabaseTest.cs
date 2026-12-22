@@ -13,10 +13,8 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.SubmissionPeriods;
 /// today's packaging config and the payment service's registration submission periods. This also checks the SQL
 /// against the real changelog. Needs Docker; skips without it.
 /// </summary>
-public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
+public sealed class SubmissionPeriodsDatabaseTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     // 15 December 2026: everything up to July to December 2026 is visible; that one isn't open until 1 January 2027.
     private static readonly DateTimeOffset s_midDecember2026 = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
 
@@ -27,7 +25,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     {
         // Registration data moves here from epr-payment-service, and its RegistrationSubmissionData.SubmissionPeriodId
         // is one of these ids. These are the payment service's [Lookup].[SubmissionPeriod] rows (SubmissionPeriodDataSeed).
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var periods = (await new GetRegistrationSubmissionPeriodsHandler(context)
@@ -54,7 +51,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task The_registration_submission_periods_can_be_read_for_one_year()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var periods = (await new GetRegistrationSubmissionPeriodsHandler(context)
@@ -68,7 +64,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task Each_packaging_submission_period_is_for_the_following_registration_year()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var periods = (await new GetPackagingSubmissionPeriodsHandler(context)
@@ -86,7 +81,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task A_period_code_finds_its_submission_period_and_dates()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var period = Assert.Single((await new GetPackagingSubmissionPeriodsHandler(context)
@@ -108,7 +102,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task The_part_year_data_periods_match_the_calculators_dates()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var period = Assert.Single((await new GetPackagingSubmissionPeriodsHandler(context)
@@ -123,7 +116,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task Only_P0_is_for_small_producers()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var dataPeriods = (await new GetPackagingSubmissionPeriodsHandler(context)
@@ -136,7 +128,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task An_unknown_period_code_finds_nothing()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var periods = (await new GetPackagingSubmissionPeriodsHandler(context)
@@ -150,7 +141,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task A_compliance_scheme_sees_every_visible_period_with_every_data_period_newest_year_first()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
 
         var tiles = await TilesAsync(SubmitterType.ComplianceScheme, null, s_midDecember2026);
 
@@ -169,7 +159,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task A_small_producer_sees_only_the_periods_that_accept_P0()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
 
         var tiles = await TilesAsync(SubmitterType.DirectProducer, ProducerSize.Small, s_midDecember2026);
 
@@ -180,7 +169,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task A_large_producer_sees_every_period_without_P0()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
 
         var tiles = await TilesAsync(SubmitterType.DirectProducer, ProducerSize.Large, s_midDecember2026);
 
@@ -192,7 +180,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task A_direct_producer_of_unknown_size_sees_what_a_compliance_scheme_sees()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
 
         var producer = await TilesAsync(SubmitterType.DirectProducer, null, s_midDecember2026);
         var scheme = await TilesAsync(SubmitterType.ComplianceScheme, null, s_midDecember2026);
@@ -206,7 +193,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [InlineData("2026-12-01T00:00:00Z", true)]
     public async Task A_period_appears_from_its_visible_from_date(string utcNow, bool visible)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
 
         var tiles = await TilesAsync(SubmitterType.ComplianceScheme, null, DateTimeOffset.Parse(utcNow));
 
@@ -219,7 +205,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [InlineData("2026-03-31T23:00:00Z", true)]
     public async Task Times_are_compared_in_UK_time(string utcNow, bool shown)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
 
         var tiles = await TilesAsync(SubmitterType.ComplianceScheme, null, DateTimeOffset.Parse(utcNow));
 
@@ -230,7 +215,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task One_period_is_returned_for_the_page_after_a_tile_is_chosen()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var tile = Assert.Single((await Handler(context, s_midDecember2026).HandleAsync(
@@ -246,7 +230,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [InlineData("Some other period", null)]                     // doesn't exist
     public async Task A_period_the_submitter_cannot_see_gives_an_empty_list(string submissionPeriod, ProducerSize? size)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var result = await Handler(context, s_midDecember2026).HandleAsync(
@@ -259,7 +242,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task A_producer_size_for_a_compliance_scheme_is_rejected()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         var result = await Handler(context, s_midDecember2026).HandleAsync(
@@ -271,7 +253,6 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
     [Fact]
     public async Task Submission_periods_cannot_be_changed_by_the_app()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         await using var context = CreateContext();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => context.SaveChangesAsync(Ct));
@@ -288,7 +269,7 @@ public sealed class SubmissionPeriodsDatabaseTest(ChangelogDatabase database) : 
 
     private static DateTimeOffset Utc(int year, int month, int day) => new(year, month, day, 0, 0, 0, TimeSpan.Zero);
 
-    private SubmissionPeriodsDbContext CreateContext() => new(database.Options<SubmissionPeriodsDbContext>());
+    private SubmissionPeriodsDbContext CreateContext() => new(Fixture.Options<SubmissionPeriodsDbContext>());
 
     /// <summary>Records compare lists by reference, so compare tiles by their values.</summary>
     private sealed class TileComparer : IEqualityComparer<PackagingSubmissionPeriodTile>

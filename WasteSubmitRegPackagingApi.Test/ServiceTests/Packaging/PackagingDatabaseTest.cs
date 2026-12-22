@@ -9,9 +9,11 @@ namespace WasteSubmitRegPackagingApi.Test.ServiceTests.Packaging;
 /// <summary>
 /// Saves and reloads a packaging submission through EF on a Postgres built from the real Liquibase changelog, which
 /// proves the C# mapping and the changesets agree, and checks the rules the database holds. Needs Docker; skips
-/// without it.
+/// without it. In one collection with <see cref="PackagingSubmissionEndpointsTest"/>, whose validation worker would
+/// otherwise take the files saved here.
 /// </summary>
-public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFixture<ChangelogDatabase>
+[Collection("Packaging database")]
+public sealed class PackagingDatabaseTest(ServiceFixture fixture) : ServiceTestBase(fixture)
 {
     private static readonly DateTimeOffset s_now = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
 
@@ -19,12 +21,9 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     private static readonly PackagingFileCheck s_fourWarnings =
         new([new PackagingFileIssue(PackagingIssueType.Warning, "59", "packaging_material_weight", [1, 2, 3, 4])]);
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
     [Fact]
     public async Task A_resubmission_round_trips_with_its_files_cycles_and_outbox()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var submission = Accepted(NewProducer());
         var file = submission.StartFileUpload(TestUsers.Producer, "token-2", s_now.AddMinutes(10)).Value;
         submission.RecordFileStored(file, new StoredFile("second.csv", "bucket", "upload/second"), s_now.AddMinutes(11));
@@ -60,7 +59,6 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     [Fact]
     public async Task An_upload_that_was_sent_and_timed_out_round_trips_as_failed()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var submission = Started(NewProducer());
         submission.RecordFileSent(submission.Files.Single().Id, s_now.AddMinutes(1), TimeSpan.FromMinutes(4));
         Assert.True(submission.FailUploadIfTimedOut(s_now.AddMinutes(5)));
@@ -84,7 +82,6 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     [Fact]
     public async Task A_submitter_has_one_submission_for_a_period_even_with_no_compliance_scheme()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var producer = NewProducer();
 
         await using var first = CreateContext();
@@ -109,7 +106,6 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     [InlineData(false)]
     public async Task An_upload_and_a_submit_that_overlap_cannot_both_be_saved(bool submitSavesFirst)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var producer = NewProducer();
         var submission = Started(producer);
         var file = submission.Files.Single();
@@ -158,7 +154,6 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     [InlineData(false)]
     public async Task A_file_being_sent_and_a_submit_that_overlap_cannot_both_be_saved(bool submitSavesFirst)
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var producer = NewProducer();
         var submission = Started(producer);
         var checkedFile = submission.Files.Single();
@@ -201,7 +196,6 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     [Fact]
     public async Task Two_requests_that_validate_the_same_file_record_its_issues_once()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var submission = Started(NewProducer());
         var fileId = submission.Files.Single().Id;
         submission.RecordFileStored(submission.Files.Single(), new StoredFile("first.csv", "bucket", "upload/first"), s_now.AddMinutes(1));
@@ -235,7 +229,6 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     [Fact]
     public async Task A_submission_for_a_submission_period_that_does_not_exist_is_refused()
     {
-        Assert.SkipWhen(database.SkipReason is not null, database.SkipReason ?? "");
         var producer = NewProducer();
         var submission = PackagingSubmission.Start(
             producer, producer.OrganisationId, complianceSchemeId: null, submissionPeriodId: 99, 2025, 2026, s_now);
@@ -269,5 +262,5 @@ public sealed class PackagingDatabaseTest(ChangelogDatabase database) : IClassFi
     private static ProducerUser NewProducer() => new(Guid.NewGuid(), Guid.NewGuid());
 
     private PackagingDbContext CreateContext() =>
-        new(database.Options<PackagingDbContext>(options => options.AddInterceptors(new DomainEventsToOutboxInterceptor())));
+        new(Fixture.Options<PackagingDbContext>(options => options.AddInterceptors(new DomainEventsToOutboxInterceptor())));
 }

@@ -566,7 +566,7 @@ The rules for where a test goes, and what belongs in the journey and performance
 | `ServiceTests/` | An endpoint called over HTTP, through the real host, handlers and Postgres built from the Liquibase changelog. Tests the service works and obeys the business rules. Nothing is substituted except the clock and epr-common-data-api | `RegistrationEndpointsTest`, `SubmissionPeriodsEndpointsTest` | Docker; skipped without it, as in the Dockerfile build, but failed in CI |
 | | SQL, the EF mapping and the seeded data, on Postgres built from the Liquibase changelog | `RegistrationDatabaseTest`, `FeesDatabaseTest`, `SubmissionPeriodsDatabaseTest` | Docker, as above |
 | `ContractTests/` | The v1 OpenAPI snapshot | `OpenApiTest` | Nothing |
-| `Support/` | Factories, fixtures and test data; no tests | `AclTestFactory`, `ChangelogDatabase` | |
+| `Support/` | Factories, fixtures and test data; no tests | `AclTestFactory`, `ServiceFixture`, `ServiceTestBase` | |
 
 ## Where the patterns come from
 
