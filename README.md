@@ -453,8 +453,7 @@ This can be run within the CDP portal from here against the perf-test environmen
 
 `npm run review` asks an AI agent to review your branch against `main` (plus any uncommitted work), following the skill
 in [.agents/skills/pr-review](.agents/skills/pr-review/SKILL.md). It also fetches the branch's Jira story and checks the
-change against its acceptance criteria. Claude Code runs it as the `/pr-review` skill; other agents are told to follow
-`SKILL.md`.
+change against its acceptance criteria.
 
 ```bash
 npm run review                         # this branch vs origin/main + uncommitted work
