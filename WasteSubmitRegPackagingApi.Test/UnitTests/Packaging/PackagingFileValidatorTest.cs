@@ -51,9 +51,9 @@ public sealed class PackagingFileValidatorTest
     {
         Header,
         $"{Header}\n",
-        // Blank lines are not rows. A line of spaces is one, with too few values: see below.
-        $"{Header}\r\n\r\n\r\n",
-        $"{Header}\n,,,,,,,,,,,,,,\n, ,,,,,,,,,,,,,\n"
+        // Blank lines are not rows. A line of spaces is one, with too few values, and so is a row with no values in
+        // it, which has no organisation id: see below.
+        $"{Header}\r\n\r\n\r\n"
     };
 
     // The row that can't be parsed is the second, so the rows are read to the end.
@@ -118,15 +118,33 @@ public sealed class PackagingFileValidatorTest
         Assert.Equal(PackagingFileCheck.Passed, await CheckAsync($"{Header}\n{Row},extra,more\n"));
     }
 
-    // EPR fails the whole file when a row has no organisation id, with the code for a file with no rows.
+    // EPR fails the whole file when a row has no organisation id, with its code for a file with no rows (82). Here it
+    // is error 01 on the row, so the user is told which row. The first is a row with no values in it.
     [Theory]
     [InlineData(",,,,,,,,,,,,,,")]
     [InlineData(",,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G")]
     [InlineData("   ,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G")]
-    public async Task A_file_with_a_row_that_has_no_organisation_id_has_one_error(string row)
+    public async Task A_file_with_a_row_that_has_no_organisation_id_has_an_error_for_the_row(string row)
     {
-        AssertFailed("82", await CheckAsync($"{Header}\n{Row}\n{row}\n{Row}\n"));
-        AssertFailed("82", await CheckAsync($"{Header}\n{row}\n{Row.Replace("110001", "abc")}\n"));
+        AssertOrganisationIdError([2], await CheckAsync($"{Header}\n{Row}\n{row}\n{Row}\n"));
+        AssertOrganisationIdError([1, 2], await CheckAsync($"{Header}\n{row}\n{Row.Replace("110001", "abc")}\n"));
+        AssertOrganisationIdError([1], await CheckAsync($"{Header}\n{row}\n"));
+    }
+
+    // As in EPR, which reads every row before it looks at any organisation id.
+    [Fact]
+    public async Task A_row_that_cannot_be_read_fails_the_whole_file_whatever_the_rows_before_it_have()
+    {
+        AssertFailed("80", await CheckAsync($"{Header}\n,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G\n110001,,L\n"));
+    }
+
+    // The file as a whole is not rejected: it has rule 01's error, naming the rows.
+    private static void AssertOrganisationIdError(int[] rowNumbers, PackagingFileCheck check)
+    {
+        Assert.Equal((rowNumbers.Length, 0, null), (check.ErrorCount, check.WarningCount, check.RejectionCode));
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal(("01", "organisation_id"), (issue.Code, issue.ColumnName));
+        Assert.Equal(rowNumbers, issue.RowNumbers);
     }
 
     // The whole file failed: one error, with its code on the file and as the one issue, which names no row.

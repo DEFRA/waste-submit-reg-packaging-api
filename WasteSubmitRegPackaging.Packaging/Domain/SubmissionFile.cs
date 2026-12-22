@@ -23,7 +23,7 @@ internal sealed record PackagingFileCheck(
     /// <summary>EPR's code for a file whose header isn't the expected columns, or whose CSV can't be parsed.</summary>
     public const string CsvNotParsableCode = "80";
 
-    /// <summary>EPR's code for a file with no rows, or with a row that has no organisation id.</summary>
+    /// <summary>EPR's code for a file with no rows.</summary>
     public const string NoDataRowsCode = "82";
 
     /// <summary>The file's first line isn't the required columns, in order.</summary>
@@ -39,13 +39,6 @@ internal sealed record PackagingFileCheck(
 
     /// <summary>The same for the rules that only warn.</summary>
     public int WarningCount => CountOf(PackagingIssueType.Warning);
-
-    /// <summary>
-    /// A row has no organisation id, such as a line of commas under the data. EPR fails the whole file for it, with
-    /// the code it gives a file with no rows, so this does too.
-    /// </summary>
-    public static PackagingFileCheck RowWithoutOrganisationId(int rowNumber) =>
-        AboutTheFile(NoDataRowsCode, $"Row {rowNumber} has no organisation_id.");
 
     /// <summary>
     /// The file has the required columns, and its CSV can't be parsed: a quotation mark is out of place, or a row has
