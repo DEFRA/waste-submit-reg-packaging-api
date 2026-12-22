@@ -262,13 +262,9 @@ one error, is `Invalid`, and its rows aren't checked.
 | `80` | The CSV can't be parsed: a quotation mark is out of place or never closed |
 | `80` | A row has fewer values than there are columns, such as a line of spaces. More values than columns are ignored |
 | `82` | There are no rows under the columns, or only blank lines |
-| `82` | A row has no `organisation_id`, such as a line of commas left under the data |
 
 - **The codes are EPR's**, from `ErrorCode` in epr-pom-func-submission-check-splitter, so a file fails here with the
-  code it has in EPR.
-- **A row with no `organisation_id` fails the whole file, because it does in EPR.** EPR's splitter groups the rows
-  by organisation id before any row is checked, and a row without one stops it there with 82. So that row never
-  gets error 01. The first such row is the one named in `rejection_reason`, and no row is checked.
+  code it has in EPR. There is one exception: a row with no `organisation_id` (see [The rules](#the-rules)).
 - **The code is in the same field and columns** (`rejection_code`, `rejection_reason`) as for a file the uploader
   rejected. The status tells the two apart. A frontend shows its own text for the code; the reason is stored and
   never returned. It is also recorded as an issue about the whole file: see
@@ -288,10 +284,13 @@ Then every row is checked against the rules. They are in `Application/Validation
 
 - **The values are read as text.** A rule says whether a value is right, such as a whole number, a code or the
   period, and reports the rows where it isn't.
-- **A file that fails in EPR fails here.** A rule is EPR's rule, with one exception so far: rule 01 is stricter
-  than EPR's `ProducerIdValidator`, which also takes `+12345` and a space with 5 digits. EPR fails those files
-  earlier, because the id has to be the organisation's own reference number (its code 56). That check isn't here
-  yet, so rule 01 stops them.
+- **A file that fails in EPR fails here.** A rule is EPR's rule, with two exceptions so far, both in rule 01:
+  - **It is stricter than EPR's `ProducerIdValidator`,** which also takes `+12345` and a space with 5 digits. EPR
+    fails those files earlier, because the id has to be the organisation's own reference number (its code 56). That
+    check isn't here yet, so rule 01 stops them.
+  - **A row with no `organisation_id` breaks it,** including a row with no values in it, such as an empty
+    spreadsheet row saved as a line of commas. In EPR that file fails as a whole with 82, "the file is empty",
+    because its splitter can't group a row without an id. Here the user is told which rows to fix (SUB-454).
 - **To port a rule about one row,** add a class in `Rules/` that implements `IPackagingRowRule`, and list it in
   `PackagingRules`. A warning is the same with `IssueType` `Warning`.
 - **EPR's rules that look at several rows** (duplicates, one organisation size for the file) need a second kind of

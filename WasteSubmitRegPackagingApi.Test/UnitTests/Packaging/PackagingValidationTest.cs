@@ -61,25 +61,37 @@ public sealed class PackagingValidationTest
         Assert.Equal([2, 4], issue.RowNumbers);
     }
 
+    // EPR fails the whole file for a row with no organisation id, with its code for an empty file. Here the row
+    // breaks rule 01 like any other, and the rows after it are still checked.
     [Fact]
-    public async Task A_row_with_no_organisation_id_fails_the_whole_file_and_no_row_is_checked()
+    public async Task A_row_with_no_organisation_id_breaks_rule_01_and_the_other_rows_are_still_checked()
     {
-        // Row 2 has none. Row 3's is wrong, which is not reported: EPR stops at the first too.
+        // Row 2 has none, and row 3's is wrong.
         var check = await CheckAsync(s_validator, "organisation_id,packaging_material\n100001,PL\n,PL\nabc,GL\n");
 
-        Assert.Equal((1, 0, "82"), (check.ErrorCount, check.WarningCount, check.RejectionCode));
-        Assert.Equal("Row 2 has no organisation_id.", check.RejectionReason);
+        Assert.Equal((2, 0, null), (check.ErrorCount, check.WarningCount, check.RejectionCode));
         var issue = Assert.Single(check.Issues);
-        Assert.Equal(("82", 1), (issue.Code, issue.Count));
-        Assert.Empty(issue.RowNumbers);
+        Assert.Equal((PackagingIssueType.Error, "01", "organisation_id"), (issue.IssueType, issue.Code, issue.ColumnName));
+        Assert.Equal([2, 3], issue.RowNumbers);
+    }
+
+    [Theory]
+    [InlineData("organisation_id,packaging_material\n,\n")] // a row with no values in it
+    [InlineData("organisation_id,packaging_material\n   ,PL\n")] // only spaces
+    [InlineData("packaging_material\nPL\n")] // no organisation_id column
+    public async Task A_file_whose_only_row_has_no_organisation_id_is_not_an_empty_file(string content)
+    {
+        var check = await CheckAsync(s_validator, content);
+
+        Assert.Null(check.RejectionCode);
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal("01", issue.Code);
+        Assert.Equal([1], issue.RowNumbers);
     }
 
     [Theory]
     [InlineData("", "80")]
     [InlineData("organisation_id,packaging_material\n", "82")]
-    [InlineData("organisation_id,packaging_material\n,\n", "82")]
-    [InlineData("organisation_id,packaging_material\n   ,PL\n", "82")]
-    [InlineData("packaging_material\nPL\nGL\n", "82")]
     [InlineData("name,address\nA Producer,1 High Street\n", "80")]
     public async Task A_file_with_nothing_to_check_has_one_error_about_the_whole_file(string content, string code)
     {
