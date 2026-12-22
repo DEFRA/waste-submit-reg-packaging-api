@@ -42,7 +42,8 @@ internal sealed partial class PackagingDataExtractionWorker(
                 {
                 }
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            // Not "is not OperationCanceledException": a timeout is one too, and must not end the worker.
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
                 LogPollFailed(exception);
             }
@@ -86,7 +87,7 @@ internal sealed partial class PackagingDataExtractionWorker(
 
             LogExtractionRefused(cycle.PackagingSubmissionId, cycle.Id, result.Error.Code);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             LogExtractionFailed(exception, cycle.PackagingSubmissionId, cycle.Id);
         }

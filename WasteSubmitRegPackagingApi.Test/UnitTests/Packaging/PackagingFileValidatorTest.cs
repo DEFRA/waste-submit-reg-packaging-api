@@ -27,13 +27,11 @@ public sealed class PackagingFileValidatorTest
         $"{Header}\n{Row}\n",
         $"{Header}\r\n{Row}\r\n",
         $"{Header}\n{Row}",
-        $"{Header}\n,,,,,,,,,,,,,,\n{Row}\n  \n",
         $"\uFEFF{Header}\n{Row}\n",
         $"\"{Header.Replace(",", "\",\"")}\"\n{Row}\n",
         $"{Header}\n{Row.Replace("Rigid", "\"Cork, \"\"natural\"\"\"")}\n",
-        // A value that is wrong is for the row rules: the file itself passes.
-        $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n",
-        $"{Header}\n{Row}\n{Row.Replace("110001", "abc")}\n"
+        // A value no rule checks yet: the file passes.
+        $"{Header}\n{Row}\n{Row.Replace("458", "12.5")}\n"
     };
 
     public static TheoryData<string> FilesWithOtherColumns => new()
@@ -53,7 +51,8 @@ public sealed class PackagingFileValidatorTest
     {
         Header,
         $"{Header}\n",
-        $"{Header}\r\n\r\n  \r\n",
+        // Blank lines are not rows. A line of spaces is one, with too few values: see below.
+        $"{Header}\r\n\r\n\r\n",
         $"{Header}\n,,,,,,,,,,,,,,\n, ,,,,,,,,,,,,,\n"
     };
 
@@ -88,10 +87,56 @@ public sealed class PackagingFileValidatorTest
     public async Task A_file_with_a_quotation_mark_out_of_place_has_one_error(string content) =>
         AssertFailed("80", await CheckAsync(content));
 
+    [Fact]
+    public async Task A_file_with_a_row_that_breaks_a_rule_has_an_error_for_the_row_and_no_code_for_the_file()
+    {
+        var check = await CheckAsync($"{Header}\n{Row}\n{Row.Replace("110001", "abc")}\n");
+
+        Assert.Equal((1, 0, null), (check.ErrorCount, check.WarningCount, check.RejectionCode));
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal(("01", "organisation_id"), (issue.Code, issue.ColumnName));
+        Assert.Equal([2], issue.RowNumbers);
+    }
+
+    // EPR fails the whole file when a row has fewer values than there are columns: its reader can't read the row. The
+    // last is a line of spaces, which is one value.
+    [Theory]
+    [InlineData("110001,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,")]
+    [InlineData("110001,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,")]
+    [InlineData("110001,,L")]
+    [InlineData("  ")]
+    public async Task A_file_with_a_row_that_has_too_few_values_has_one_error(string row)
+    {
+        AssertFailed("80", await CheckAsync($"{Header}\n{Row}\n{row}\n{Row}\n"));
+        AssertFailed("80", await CheckAsync($"{Header}\n{Row}\n{row}"));
+        AssertFailed("80", await CheckAsync($"{Header}\n{row}\n"));
+    }
+
+    [Fact]
+    public async Task A_row_with_more_values_than_there_are_columns_is_read_without_them()
+    {
+        Assert.Equal(PackagingFileCheck.Passed, await CheckAsync($"{Header}\n{Row},extra,more\n"));
+    }
+
+    // EPR fails the whole file when a row has no organisation id, with the code for a file with no rows.
+    [Theory]
+    [InlineData(",,,,,,,,,,,,,,")]
+    [InlineData(",,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G")]
+    [InlineData("   ,,L,2025-H1,SO,HH,P1,PL,Rigid,,,458,,,G")]
+    public async Task A_file_with_a_row_that_has_no_organisation_id_has_one_error(string row)
+    {
+        AssertFailed("82", await CheckAsync($"{Header}\n{Row}\n{row}\n{Row}\n"));
+        AssertFailed("82", await CheckAsync($"{Header}\n{row}\n{Row.Replace("110001", "abc")}\n"));
+    }
+
+    // The whole file failed: one error, with its code on the file and as the one issue, which names no row.
     private static void AssertFailed(string code, PackagingFileCheck check)
     {
         Assert.Equal((1, 0, code), (check.ErrorCount, check.WarningCount, check.RejectionCode));
         Assert.NotNull(check.RejectionReason);
+        var issue = Assert.Single(check.Issues);
+        Assert.Equal((code, 1), (issue.Code, issue.Count));
+        Assert.Empty(issue.RowNumbers);
     }
 
     private static Task<PackagingFileCheck> CheckAsync(string content)
