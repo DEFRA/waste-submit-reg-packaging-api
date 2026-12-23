@@ -245,6 +245,11 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         Assert.Equal("FILE_VIRUS", file.GetProperty("rejectionCode").GetString());
         Assert.Equal(JsonValueKind.Null, file.GetProperty("uploadReference").ValueKind);
         Assert.DoesNotContain("contains a virus", body.RootElement.GetRawText());
+
+        var recorded = await FileAsync(upload.FileId);
+        Assert.Equal("The selected file contains a virus", recorded.RejectionReason);
+        Assert.True(recorded.WasScanned);
+        Assert.False(recorded.WasValidated);
     }
 
     [Theory]
@@ -291,6 +296,13 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         Assert.Equal(rejectionCode, file.GetProperty("rejectionCode").GetString());
         Assert.Equal(1, file.GetProperty("errorCount").GetInt32());
         Assert.Equal(0, file.GetProperty("warningCount").GetInt32());
+
+        Assert.Equal([("Error", rejectionCode, null, 1, "")], await IssuesAsync(upload.FileId));
+        Assert.Equal((1, 0), await IssueTotalsAsync(upload.FileId));
+        var recorded = await FileAsync(upload.FileId);
+        Assert.False(string.IsNullOrEmpty(recorded.RejectionReason));
+        Assert.True(recorded.WasScanned);
+        Assert.True(recorded.WasValidated);
 
         var submit = await SubmitAsync(client, upload);
         Assert.Equal(HttpStatusCode.Conflict, submit.StatusCode);
@@ -659,6 +671,34 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     }
 
     [Fact]
+    public async Task A_file_is_read_from_where_the_uploader_said_it_is()
+    {
+        var expected = new StoredFile($"{Guid.NewGuid()}.csv", "waste-submit-packaging-files", $"{Guid.NewGuid()}/{Guid.NewGuid()}");
+        var fileStore = new FakePackagingFileStore(Csv);
+        await using var app = App(fileStore);
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await StartUploadAsync(client, producer);
+        await FileSentAsync(client, upload);
+
+        await CallbackAsync(app, upload.CallbackPath, Stored(expected.FileName, s3Key: expected.S3Key));
+        AssertReadFromThere("validation");
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(FileContent(upload), Ct)).StatusCode);
+        AssertReadFromThere("the download");
+
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, upload)).StatusCode);
+        await RunWorkerAsync(app);
+        AssertReadFromThere("writing its rows");
+
+        void AssertReadFromThere(string reader)
+        {
+            var read = fileStore.TakeRead().Where(file => file.FileName == expected.FileName).Distinct().ToList();
+            Assert.True(read is [var only] && only == expected, $"{reader} read: {string.Join("; ", read)}");
+        }
+    }
+
+    [Fact]
     public async Task The_rows_of_a_submitted_file_are_written_once_by_the_background_worker()
     {
         var app = Fixture.App;
@@ -675,13 +715,17 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
 
         var rows = await DataRowsAsync(upload.FileId);
         Assert.Equal(
-            [(1, 100001, null, "PL", 2500L), (2, 100001, "SUB1", "GL", 12L)],
+            [
+                "1,100001,,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R",
+                "2,100001,SUB1,L,2025-H2,SO,HDC,,GL,,EN,SC,12,3400,,",
+                "3,100001,SUB2,S,2025-H1,IM,NH,P2,OT,Cork,WS,NI,34,5600,78,G"
+            ],
             rows);
         Assert.Equal((true, 0), await ExtractionAsync(upload.SubmissionId));
 
         // Running it again finds nothing to do, and the rows are still there once.
         await RunWorkerAsync(app);
-        Assert.Equal(2, (await DataRowsAsync(upload.FileId)).Count);
+        Assert.Equal(3, (await DataRowsAsync(upload.FileId)).Count);
     }
 
     // Validation refuses a file like these, so what is in S3 changes after it. The second is a packaging file whose
@@ -744,6 +788,53 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     }
 
     [Fact]
+    public async Task A_corrected_file_can_be_submitted_and_what_was_wrong_with_the_first_is_kept()
+    {
+        var fileStore = new FakePackagingFileStore(Columns + "\n" + Row("100001") + Row("12345"));
+        await using var app = App(fileStore);
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var failed = await CheckedUploadAsync(app, client, producer);
+        Assert.Equal(("FixErrors", "Invalid", null), await ProgressAsync(client, failed));
+
+        fileStore.Content = Csv;
+        var corrected = await CheckedUploadAsync(app, client, producer);
+
+        Assert.Equal(failed.SubmissionId, corrected.SubmissionId);
+        Assert.Equal(("SubmitToRegulator", "Valid", null), await ProgressAsync(client, corrected));
+        Assert.Empty(await IssuesAsync(corrected.FileId));
+        Assert.Equal((0, 0), await IssueTotalsAsync(corrected.FileId));
+
+        Assert.Equal("Invalid", (await FileAsync(failed.FileId)).Status);
+        Assert.Equal([("Error", "01", "organisation_id", 1, "2")], await IssuesAsync(failed.FileId));
+        Assert.Equal((1, 0), await IssueTotalsAsync(failed.FileId));
+
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, corrected)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_file_with_errors_uploaded_after_a_valid_one_stops_either_being_submitted()
+    {
+        var fileStore = new FakePackagingFileStore(Csv);
+        await using var app = App(fileStore);
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var valid = await CheckedUploadAsync(app, client, producer);
+        Assert.Equal(("SubmitToRegulator", "Valid", null), await ProgressAsync(client, valid));
+
+        fileStore.Content = Columns + "\n" + Row("12345");
+        var withErrors = await CheckedUploadAsync(app, client, producer);
+
+        Assert.Equal(("FixErrors", "Invalid", null), await ProgressAsync(client, withErrors));
+        foreach (var upload in new[] { valid, withErrors })
+        {
+            var submit = await SubmitAsync(client, upload);
+            Assert.Equal(HttpStatusCode.Conflict, submit.StatusCode);
+            Assert.Equal("packaging.step_not_available", await Code(submit));
+        }
+    }
+
+    [Fact]
     public async Task Every_row_in_error_is_recorded_however_many_and_the_total_on_the_file_is_right()
     {
         // More than EPR lists for a file (1,000).
@@ -760,20 +851,6 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
 
         using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
         Assert.Equal(rowCount, body.RootElement.GetProperty("cycle").GetProperty("latestFile").GetProperty("errorCount").GetInt32());
-    }
-
-    [Fact]
-    public async Task A_file_that_is_not_packaging_data_is_blocked_with_one_error_about_the_whole_file()
-    {
-        await using var app = App(new FakePackagingFileStore("name,address\nA Producer,1 High Street\n"));
-        var producer = NewProducer();
-        using var client = Client(app, producer);
-        var upload = await CheckedUploadAsync(app, client, producer);
-
-        using var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct));
-        Assert.Equal("FixErrors", body.RootElement.GetProperty("nextStep").GetString());
-        Assert.Equal([("Error", "80", null, 1, "")], await IssuesAsync(upload.FileId));
-        Assert.Equal((1, 0), await IssueTotalsAsync(upload.FileId));
     }
 
     [Fact]
@@ -883,30 +960,41 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
         }
     }
 
-    private async Task<List<(int RowNumber, int? OrganisationId, string? SubsidiaryId, string? Material, long? Weight)>> DataRowsAsync(Guid fileId)
+    private async Task<List<string>> DataRowsAsync(Guid fileId)
     {
         await using var connection = new NpgsqlConnection(Fixture.ConnectionDetails.ConnectionString);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(
-            "SELECT row_number, organisation_id, subsidiary_id, packaging_material, packaging_material_weight " +
-            "FROM pkg_packaging_data_row WHERE submission_file_id = $1 ORDER BY row_number", connection)
+            $"SELECT row_number, {Columns} FROM pkg_packaging_data_row WHERE submission_file_id = $1 ORDER BY row_number", connection)
         {
             Parameters = { new NpgsqlParameter { Value = fileId } }
         };
 
-        var rows = new List<(int, int?, string?, string?, long?)>();
+        var rows = new List<string>();
         await using var reader = await command.ExecuteReaderAsync(Ct);
         while (await reader.ReadAsync(Ct))
-        {
-            rows.Add((
-                reader.GetInt32(0),
-                reader.IsDBNull(1) ? null : reader.GetInt32(1),
-                reader.IsDBNull(2) ? null : reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                reader.IsDBNull(4) ? null : reader.GetInt64(4)));
-        }
+            rows.Add(string.Join(',', Enumerable.Range(0, reader.FieldCount).Select(i => reader.GetValue(i))));
 
         return rows;
+    }
+
+    private async Task<(string Status, string? RejectionReason, bool WasScanned, bool WasValidated)> FileAsync(Guid fileId)
+    {
+        await using var connection = new NpgsqlConnection(Fixture.ConnectionDetails.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT status, rejection_reason, scanned_at IS NOT NULL, validated_at IS NOT NULL " +
+            "FROM pkg_submission_file WHERE id = $1", connection)
+        {
+            Parameters = { new NpgsqlParameter { Value = fileId } }
+        };
+
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+        return (
+            reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.GetString(1),
+            reader.GetBoolean(2), reader.GetBoolean(3));
     }
 
     /// <summary>The file's issues as they are stored: one for each rule it broke. The rows are joined with commas.</summary>
@@ -1041,7 +1129,7 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     }
 
     /// <summary>The uploader's payload for a clean file (cdp-documentation, how-to/file-upload.md).</summary>
-    private static object Stored(string fileName = "packaging.csv", string? uploadReference = null) => new
+    private static object Stored(string fileName = "packaging.csv", string? uploadReference = null, string? s3Key = null) => new
     {
         uploadStatus = "ready",
         metadata = new { reference = "anything", uploadReference },
@@ -1054,7 +1142,7 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
                 contentType = "text/csv",
                 fileStatus = "complete",
                 contentLength = 5489,
-                s3Key = $"{Guid.NewGuid()}/{Guid.NewGuid()}",
+                s3Key = s3Key ?? $"{Guid.NewGuid()}/{Guid.NewGuid()}",
                 s3Bucket = "waste-submit-packaging-files"
             }
         },

@@ -44,7 +44,10 @@ public sealed class PackagingFileValidatorTest
         $"{Header.Replace("organisation_id,subsidiary_id", "subsidiary_id,organisation_id")}\n{Row}\n",
         $"{Header.Replace("packaging_type", "packaging_kind")}\n{Row}\n",
         $"{Header.Replace("organisation_size,", "").Replace("packaging_class,", "")}\n{Row}\n",
-        new string('x', 10_000)
+        new string('x', 10_000),
+        $"{Header.ToUpperInvariant()}\n{Row}\n",
+        $"{Header.Replace(",", ", ")}\n{Row}\n",
+        $"{Header}\n{Row}\n".Replace(',', ';')
     };
 
     public static TheoryData<string> FilesWithNoData => new()
