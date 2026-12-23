@@ -132,8 +132,38 @@ Environment variables use `__` for nesting, so `Postgres__Host` sets `Postgres:H
 | `Swagger__Enabled` | Serve Swagger and the OpenAPI document | `true` in dev and test only |
 | `CommonDataApi__BaseUrl` | epr-common-data-api's base address. **Required**: the service will not start without it | Set per environment in cdp-app-config, once the cross-platform networking (Squid ACL, auth) is in place |
 | `CommonDataApi__TotalRequestTimeout__Timeout`, `CommonDataApi__AttemptTimeout__Timeout`, `CommonDataApi__Retry__*` | Resilience for calls to epr-common-data-api, the same pipeline Manage Obligations uses: an overall timeout, retries, and a timeout per attempt | `00:06:10` overall, `00:03:00` per attempt, 1 retry with exponential backoff, from `appsettings.json`. See [Timeouts](#timeouts) |
+| `PackagingTestData__DeleteEnabled` | Turns on the test-only delete. See [Deleting test submissions](#deleting-test-submissions) | `true` in dev, test and perf-test only. **Never set in prod** |
+| `PackagingTestData__WasteOrganisationsBaseUrl` | Where the test-only delete looks organisations up: waste-submit-stubs, ending in `/waste-organisations` | Where `DeleteEnabled` is `true` |
 
 A change in cdp-app-config does nothing until the service is redeployed from the CDP Portal.
+
+### Deleting test submissions
+
+`DELETE /admin/packaging/submissions/{referenceNumber}` deletes every packaging submission of a test organisation, for
+every period, so a test can start with none. It is for testers and the journey tests, needs the `write` scope, and
+is in neither OpenAPI document.
+
+| Answer | When |
+|---|---|
+| `200` `{ "deletedSubmissions": 2 }` | The organisation was found. `0` if it had none |
+| `404` `packaging.organisation_not_found` | The lookup has no organisation with that reference number |
+| `404` with no body | The endpoint is off here, or the reference number is not 6 digits |
+| `500` or `504` | The lookup failed or took too long. Nothing is deleted |
+
+**It cannot be used in prod.** The route is only there when both of these are true:
+
+- `PackagingTestData__DeleteEnabled` is `true`. It is off by default.
+- `ENVIRONMENT`, CDP's name for the environment, is `local`, `dev`, `test` or `perf-test`. The list is in the code
+  (`PackagingTestDataEndpoints`), so no setting can add prod to it. If it is any other value, or missing, the setting
+  is ignored and an error is logged at startup.
+
+Organisations are looked up in waste-submit-stubs, so only its test organisations can be deleted. Uploaded files stay in
+S3. To use it locally, run the stub on port 8086, from its own clone:
+
+```bash
+dotnet run --project src/WasteSubmitStubs -- --urls http://localhost:8086
+curl -X DELETE -u Developer:developer-pwd http://localhost:8085/admin/packaging/submissions/165282
+```
 
 ### Timeouts
 
