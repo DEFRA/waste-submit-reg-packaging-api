@@ -22,12 +22,14 @@ public static class CommonDataApiTestApp
     /// <summary>
     /// The app calling <paramref name="commonDataApi"/>, with no wait between retries so tests stay fast.
     /// <paramref name="totalTimeout"/> and <paramref name="attemptTimeout"/> (TimeSpan strings) replace the defaults.
+    /// <paramref name="timeProvider"/> replaces the clock the app's HTTP cache reads.
     /// </summary>
     public static WebApplicationFactory<Program> AppWith(
         FakeCommonDataApi commonDataApi,
         string? totalTimeout = null,
         string? attemptTimeout = null,
-        IReadOnlyDictionary<string, string?>? extraSettings = null)
+        IReadOnlyDictionary<string, string?>? extraSettings = null,
+        TimeProvider? timeProvider = null)
     {
         var settings = new Dictionary<string, string?>(extraSettings ?? new Dictionary<string, string?>())
         {
@@ -44,9 +46,15 @@ public static class CommonDataApiTestApp
         }
 
         return new AclTestFactory(settings).WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
             services
                 .AddHttpClient<IApprovedSubmissionsProvider, CommonDataApiApprovedSubmissionsProvider>()
-                .ConfigurePrimaryHttpMessageHandler(() => commonDataApi)));
+                .ConfigurePrimaryHttpMessageHandler(() => commonDataApi);
+            if (timeProvider is not null)
+            {
+                services.AddSingleton(timeProvider);
+            }
+        }));
     }
 
     public static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
