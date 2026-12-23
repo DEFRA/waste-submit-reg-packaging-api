@@ -8,7 +8,10 @@
       "applicationUrl": "http://localhost:8085",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "AWS_EMF_ENVIRONMENT": "Local"
+        "AWS_EMF_ENVIRONMENT": "Local",
+        "ENVIRONMENT": "local",
+        "PackagingTestData__DeleteEnabled": "true",
+        "PackagingTestData__WasteOrganisationsBaseUrl": "http://localhost:8086/waste-organisations"
       }
     }
   }

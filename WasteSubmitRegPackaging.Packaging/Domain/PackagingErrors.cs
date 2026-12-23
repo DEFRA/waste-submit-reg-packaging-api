@@ -19,6 +19,10 @@ internal static class PackagingErrors
     public static readonly Error FileNotFound =
         Error.NotFound("packaging.file_not_found", "No file upload with that ID.");
 
+    /// <summary>No test organisation has the reference number. Only the test-only delete looks one up.</summary>
+    public static readonly Error OrganisationNotFound =
+        Error.NotFound("packaging.organisation_not_found", "No organisation with that reference number.");
+
     public static readonly Error NotYourOrganisation =
         Error.Forbidden("packaging.not_your_organisation", "The user does not act for this organisation.");
 

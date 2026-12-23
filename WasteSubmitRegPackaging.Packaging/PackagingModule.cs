@@ -32,6 +32,11 @@ public static class PackagingModule
         services.AddScoped<IPackagingDataRowWriter, PackagingDataRowWriter>();
         services.AddHostedService<PackagingDataExtractionWorker>();
 
+        // Only used by the test-only endpoint that deletes a test organisation's submissions.
+        services.AddSingleton(CdpEnvironment.Current());
+        services.AddOptions<PackagingTestDataOptions>().BindConfiguration("PackagingTestData");
+        services.AddHttpClient<IOrganisationLookup, WasteOrganisationsLookup>(client => client.Timeout = TimeSpan.FromSeconds(10));
+
         return services;
     }
 
@@ -53,6 +58,7 @@ public static class PackagingModule
     public static IEndpointRouteBuilder MapPackagingEndpoints(this IEndpointRouteBuilder app)
     {
         PackagingSubmissionEndpoints.Map(app);
+        PackagingTestDataEndpoints.Map(app);
         return app;
     }
 }
