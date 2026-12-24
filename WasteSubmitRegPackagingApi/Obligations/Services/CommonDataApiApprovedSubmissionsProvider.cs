@@ -19,6 +19,10 @@ namespace WasteSubmitRegPackagingApi.Obligations.Services;
 /// <see cref="GetProducerMaterialTotalsAsync"/> never returns null (never 404s): epr-common-data-api only
 /// knows about organisations that submitted, so it cannot tell "this organisation doesn't exist" apart from
 /// "this organisation exists but has nothing approved this year". Flagged as an open gap in the SUB-410 plan.
+///
+/// Answers are cached by the HttpClient, as epr-common-data-api's cache headers say (SUB-491): see
+/// <see cref="WasteSubmitRegPackagingApi.Utils.Http.HttpClientBuilderExtensions.AddHttpCaching"/>. The call to
+/// epr-common-data-api is never cancelled when the caller gives up, so its answer still reaches the cache.
 /// </remarks>
 public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient) : IApprovedSubmissionsProvider
 {
@@ -66,7 +70,10 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient) : I
 
     private async Task<IReadOnlyList<ApprovedSubmissionWithObligationsRow>> GetRowsAsync(string path, CancellationToken cancellationToken)
     {
-        using var response = await httpClient.GetAsync(path, cancellationToken);
+        // The call is never given the caller's token, so it is never cancelled when the caller gives up: it finishes
+        // and its answer is cached for the caller's retry (SUB-491). The client's own timeouts still end it.
+        var call = httpClient.GetAsync(path, CancellationToken.None);
+        using var response = await WaitForAsync(call, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NoContent)
         {
@@ -76,6 +83,38 @@ public class CommonDataApiApprovedSubmissionsProvider(HttpClient httpClient) : I
         response.EnsureSuccessStatusCode();
 
         return await response.Content.ReadFromJsonAsync<List<ApprovedSubmissionWithObligationsRow>>(JsonOptions, cancellationToken) ?? [];
+    }
+
+    /// <summary>
+    /// Waits for <paramref name="call"/> until the caller gives up, without cancelling it. If the caller gives up, the
+    /// response is disposed when it arrives, as nobody will read it.
+    /// </summary>
+    private static async Task<HttpResponseMessage> WaitForAsync(Task<HttpResponseMessage> call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await call.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = call.ContinueWith(
+                static finished =>
+                {
+                    if (finished.IsCompletedSuccessfully)
+                    {
+                        finished.Result.Dispose();
+                    }
+                    else
+                    {
+                        // Observed, so a failed call nobody waited for is not reported as an unobserved exception.
+                        _ = finished.Exception;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+            throw;
+        }
     }
 
     private static ProducerPackaging ToProducerPackaging(IGrouping<Guid, ApprovedSubmissionWithObligationsRow> producerGroup)

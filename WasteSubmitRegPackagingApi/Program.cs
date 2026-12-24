@@ -140,6 +140,7 @@ static void ConfigureCommonDataApi(IServiceCollection services, IConfiguration c
             var config = serviceProvider.GetRequiredService<IOptions<CommonDataApiConfig>>().Value;
             client.BaseAddress = new Uri(config.BaseUrl.TrimEnd('/') + "/api/submissions/");
         })
+        .AddHttpCaching()
         .AddResiliencePipeline(name);
 }
 

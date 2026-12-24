@@ -102,15 +102,15 @@ public class CommonDataApiTimeoutTest
     }
 
     [Fact]
-    public void Waits_3_minutes_10_seconds_in_total_with_two_retries_of_60_seconds_by_default()
+    public void Waits_6_minutes_10_seconds_in_total_with_one_retry_of_3_minutes_by_default()
     {
         using var factory = new AclTestFactory();
 
         var options = ResilienceOptions(factory);
 
-        Assert.Equal(TimeSpan.FromSeconds(190), options.TotalRequestTimeout.Timeout);
-        Assert.Equal(TimeSpan.FromSeconds(60), options.AttemptTimeout.Timeout);
-        Assert.Equal(2, options.Retry.MaxRetryAttempts);
+        Assert.Equal(TimeSpan.FromSeconds(370), options.TotalRequestTimeout.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(180), options.AttemptTimeout.Timeout);
+        Assert.Equal(1, options.Retry.MaxRetryAttempts);
         Assert.Equal(DelayBackoffType.Exponential, options.Retry.BackoffType);
         Assert.True(options.Retry.UseJitter);
     }
