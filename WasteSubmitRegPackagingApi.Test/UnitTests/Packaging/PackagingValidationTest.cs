@@ -35,6 +35,36 @@ public sealed class PackagingValidationTest
     public void An_organisation_id_that_is_anything_else_fails(string? organisationId) =>
         Assert.True(new OrganisationIdRule().IsBrokenBy(Row(organisationId)));
 
+    [Theory]
+    [InlineData("CW", "PC")]
+    [InlineData("CW", "GL")]
+    [InlineData("CW", "AL")]
+    [InlineData("CW", "ST")]
+    // EPR's rule 63 matches the codes exactly. Here their case doesn't matter.
+    [InlineData("cw", "gl")]
+    [InlineData("Cw", "GL")]
+    [InlineData("CW", "pC")]
+    public void Self_managed_consumer_waste_of_an_unlikely_material_warns(string packagingType, string packagingMaterial)
+    {
+        var rule = new PackagingTypePackagingMaterialRule();
+
+        Assert.True(rule.IsBrokenBy(Row("100001", packagingType, packagingMaterial)));
+        Assert.Equal((PackagingIssueType.Warning, "63", "packaging_material"), (rule.IssueType, rule.Code, rule.ColumnName));
+    }
+
+    [Theory]
+    [InlineData("CW", "PL")]
+    [InlineData("CW", "WD")]
+    [InlineData("CW", "FC")]
+    [InlineData("CW", "OT")]
+    [InlineData("HH", "GL")]
+    [InlineData("OW", "PC")]
+    [InlineData(null, "GL")]
+    // EPR's rule 63 warns for a CW row with no material. That is left out for now.
+    [InlineData("CW", null)]
+    public void Any_other_packaging_type_and_material_does_not_warn(string? packagingType, string? packagingMaterial) =>
+        Assert.False(new PackagingTypePackagingMaterialRule().IsBrokenBy(Row("100001", packagingType, packagingMaterial)));
+
     // A file's issues are stored one row per code, so two rules with one code couldn't both be saved.
     [Fact]
     public void No_two_rules_have_the_same_code() =>
@@ -138,10 +168,12 @@ public sealed class PackagingValidationTest
         Assert.Equal(check.WarningCount, check.Issues.Where(issue => issue.IssueType == PackagingIssueType.Warning).Sum(issue => issue.Count));
     }
 
-    private static PackagingFileRow Row(string? organisationId)
+    private static PackagingFileRow Row(string? organisationId, string? packagingType = null, string? packagingMaterial = null)
     {
         var values = new string?[PackagingDataFile.Columns.Count];
         values[0] = organisationId;
+        values[5] = packagingType;
+        values[7] = packagingMaterial;
         return new PackagingFileRow(1, values);
     }
 
