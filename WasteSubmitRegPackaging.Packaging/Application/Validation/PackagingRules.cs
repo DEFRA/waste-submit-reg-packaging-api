@@ -7,6 +7,7 @@ internal static class PackagingRules
 {
     public static readonly IReadOnlyList<IPackagingRowRule> RowRules =
     [
-        new OrganisationIdRule()
+        new OrganisationIdRule(),
+        new PackagingTypePackagingMaterialRule()
     ];
 }
