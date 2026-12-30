@@ -185,6 +185,31 @@ public sealed class PackagingTestDataEndpointsTest(ServiceFixture fixture) : Ser
         Assert.Equal(new RowCounts(0, 0, 0, 0, 0), await RowsAsync(organisation));
     }
 
+    [Fact]
+    public async Task A_submission_started_during_the_delete_is_kept_and_does_not_stop_it()
+    {
+        var organisation = NewProducer();
+        var fileId = await SaveSubmittedAsync(organisation, submissionPeriodId: 6);
+        await using var app = App(Finds(organisation));
+
+        // Holds the delete part way through, once it has locked the submissions there were.
+        await using var worker = CreateContext();
+        await using var transaction = await worker.Database.BeginTransactionAsync(Ct);
+        await worker.Database.ExecuteSqlAsync(
+            $"SELECT id FROM pkg_submission_cycle WHERE submitted_file_id = {fileId} FOR UPDATE", Ct);
+
+        var delete = ServiceFixture.Client(app).DeleteAsync(Url, Ct);
+        await WaitUntilBlockedAsync();
+        await SaveSubmittedAsync(organisation, submissionPeriodId: 5);
+        await transaction.CommitAsync(Ct);
+
+        var response = await delete;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = await Json(response);
+        Assert.Equal(1, body.RootElement.GetProperty("deletedSubmissions").GetInt32());
+        Assert.Equal(new RowCounts(1, 1, 1, 1, 1), await RowsAsync(organisation));
+    }
+
     /// <summary>Until the delete is waiting for the lock the test holds. The database is shared, so only its lock query counts.</summary>
     private async Task WaitUntilBlockedAsync()
     {

@@ -145,11 +145,10 @@ is in neither OpenAPI document.
 
 | Answer | When |
 |---|---|
-| `200` `{ "deletedSubmissions": 2 }` | The organisation was found. `0` if it had none |
+| `200` `{ "deletedSubmissions": 2 }` | The organisation was found. `0` if it had none. A submission started during the delete is kept |
 | `404` `packaging.organisation_not_found` | The lookup has no organisation with that reference number |
 | `404` with no body | The endpoint is off here, or the reference number is not 6 digits |
 | `500` or `504` | The lookup failed or took too long. Nothing is deleted |
-| `500` | A new submission was started for the organisation during the delete. Nothing is deleted: try again |
 
 **It cannot be used in prod.** The route is only there when both of these are true:
 

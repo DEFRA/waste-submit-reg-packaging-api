@@ -34,42 +34,34 @@ internal sealed class DeleteOrganisationSubmissionsHandler(PackagingDbContext db
         // submission before its files and cycles, and the extraction worker holds the cycle while it writes rows for
         // the file.
         //
-        // The locks don't stop a new submission being started meanwhile. If one is, the last delete can fail on its
-        // foreign keys: everything is rolled back, the answer is a 500, and trying again works.
+        // Only the submissions locked here are deleted. One started meanwhile is kept, as if it had come just after.
+        var locked = await database.SqlQuery<Guid>(
+            $"SELECT id FROM pkg_packaging_submission WHERE organisation_id = {organisationId} ORDER BY id FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        var ids = locked.ToArray();
         await database.ExecuteSqlAsync(
-            $"SELECT id FROM pkg_packaging_submission WHERE organisation_id = {organisationId} ORDER BY id FOR UPDATE",
+            $"SELECT id FROM pkg_submission_cycle WHERE packaging_submission_id = ANY({ids}) ORDER BY id FOR UPDATE",
             cancellationToken);
-        await database.ExecuteSqlAsync($"""
-            SELECT c.id FROM pkg_submission_cycle c
-            JOIN pkg_packaging_submission s ON s.id = c.packaging_submission_id
-            WHERE s.organisation_id = {organisationId} ORDER BY c.id FOR UPDATE OF c
-            """, cancellationToken);
-        await database.ExecuteSqlAsync($"""
-            SELECT f.id FROM pkg_submission_file f
-            JOIN pkg_packaging_submission s ON s.id = f.packaging_submission_id
-            WHERE s.organisation_id = {organisationId} ORDER BY f.id FOR UPDATE OF f
-            """, cancellationToken);
+        await database.ExecuteSqlAsync(
+            $"SELECT id FROM pkg_submission_file WHERE packaging_submission_id = ANY({ids}) ORDER BY id FOR UPDATE",
+            cancellationToken);
 
         await database.ExecuteSqlAsync($"""
-            DELETE FROM pkg_packaging_data_row r USING pkg_submission_file f, pkg_packaging_submission s
-            WHERE r.submission_file_id = f.id AND f.packaging_submission_id = s.id AND s.organisation_id = {organisationId}
+            DELETE FROM pkg_packaging_data_row r USING pkg_submission_file f
+            WHERE r.submission_file_id = f.id AND f.packaging_submission_id = ANY({ids})
             """, cancellationToken);
         await database.ExecuteSqlAsync($"""
-            DELETE FROM pkg_submission_file_issue i USING pkg_submission_file f, pkg_packaging_submission s
-            WHERE i.submission_file_id = f.id AND f.packaging_submission_id = s.id AND s.organisation_id = {organisationId}
+            DELETE FROM pkg_submission_file_issue i USING pkg_submission_file f
+            WHERE i.submission_file_id = f.id AND f.packaging_submission_id = ANY({ids})
             """, cancellationToken);
 
         // Files before cycles: a file's reference to its cycle is checked at once, a cycle's to its file at commit.
-        await database.ExecuteSqlAsync($"""
-            DELETE FROM pkg_submission_file f USING pkg_packaging_submission s
-            WHERE f.packaging_submission_id = s.id AND s.organisation_id = {organisationId}
-            """, cancellationToken);
-        await database.ExecuteSqlAsync($"""
-            DELETE FROM pkg_submission_cycle c USING pkg_packaging_submission s
-            WHERE c.packaging_submission_id = s.id AND s.organisation_id = {organisationId}
-            """, cancellationToken);
+        await database.ExecuteSqlAsync(
+            $"DELETE FROM pkg_submission_file WHERE packaging_submission_id = ANY({ids})", cancellationToken);
+        await database.ExecuteSqlAsync(
+            $"DELETE FROM pkg_submission_cycle WHERE packaging_submission_id = ANY({ids})", cancellationToken);
         var deleted = await database.ExecuteSqlAsync(
-            $"DELETE FROM pkg_packaging_submission WHERE organisation_id = {organisationId}", cancellationToken);
+            $"DELETE FROM pkg_packaging_submission WHERE id = ANY({ids})", cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return new DeleteOrganisationSubmissionsResult(deleted);
