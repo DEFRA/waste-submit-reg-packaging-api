@@ -389,6 +389,11 @@ background, because a file can be large.
 | Is the regulator the right nation | Not checked | `RecordPackagingRegulatorDecision` |
 | Uploading while the regulator is deciding | Refused (409). EPR allows it | A team decision; `PackagingSubmission.StartFileUpload` |
 
+**Deleting is not part of the workflow.** In test environments only, `DELETE /admin/packaging/submissions/{referenceNumber}`
+removes a test organisation's submissions, with their files, cycles, issues and data rows, so a test can start with
+none. A new table that refers to one of these has to be deleted there too (`DeleteOrganisationSubmissionsHandler`). See
+"Deleting test submissions" in the README.
+
 A first submission needs no switch to skip errors, warnings and payment: warnings don't block, and a
 first submission has no fee step, so the next step after the upload is `SubmitToRegulator`.
 

@@ -47,6 +47,8 @@ services:
     environment:
       Swagger__Enabled: true
       UnpublishedEndpoints__Enabled: false
+      # The test-only delete is not there in production either.
+      PackagingTestData__DeleteEnabled: false
       CommonDataApi__BaseUrl: http://waste-submit-stubs:8085/epr-common-data-api
       # The S3 emulator (floci), for the uploaded file the file content endpoint reads. The scan's setup puts a
       # synthetic file there.
