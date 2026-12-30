@@ -29,9 +29,13 @@ internal sealed class DeleteOrganisationSubmissionsHandler(PackagingDbContext db
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var database = dbContext.Database;
 
-        // Locked first, so nothing is added while the rows are deleted, and so this waits for a background worker to
-        // finish with a file or cycle it has locked. The order avoids a deadlock: a request changes the submission
-        // before its files and cycles, and the extraction worker holds the cycle while it writes rows for the file.
+        // Locked first, so nothing changes these submissions while they are deleted, and so this waits for a background
+        // worker to finish with a file or cycle it has locked. The order avoids a deadlock: a request changes the
+        // submission before its files and cycles, and the extraction worker holds the cycle while it writes rows for
+        // the file.
+        //
+        // The locks don't stop a new submission being started meanwhile. If one is, the last delete can fail on its
+        // foreign keys: everything is rolled back, the answer is a 500, and trying again works.
         await database.ExecuteSqlAsync(
             $"SELECT id FROM pkg_packaging_submission WHERE organisation_id = {organisationId} ORDER BY id FOR UPDATE",
             cancellationToken);
