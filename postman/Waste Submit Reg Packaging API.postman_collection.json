@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "037a9650-4087-4097-beb0-75f367f21809",
     "name": "Waste Submit Reg Packaging API",
-    "description": "Requests for waste-submit-reg-packaging-api: aggregated packaging data for the Obligations service.\n\n**Three folders**\n\n- **1. Local**: the service running on your machine, calling a locally-running epr-common-data-api for real data.\n- **2. CDP dev**: the service deployed in CDP dev. Needs the AWS OpenVPN and your Developer API key in `cdpApiKey`.\n- **3. CDP test**: the read-only requests against the service deployed in CDP test. Needs your Developer API key for test in `cdpTestApiKey`, and a client the service accepts in test in `cdpTestClientId` and `cdpTestClientSecret`.\n\nEach folder covers the health checks, both packaging endpoints (including their edge cases) and the API documentation. Every request has tests: right-click a folder and choose **Run folder** to run them all.\n\n**Variables** (on the collection's Variables tab)\n\n- `baseUrl`: the local service.\n- `cdpBaseUrl`: the service in CDP dev, through the developer API key gateway.\n- `cdpApiKey`: your Developer API key for dev. Use the **Current value** column.\n- `year`: a packaging year with approved submissions in your environment.\n- `cdpTestBaseUrl`, `cdpTestApiKey`, `cdpTestClientId`, `cdpTestClientSecret`: the same for CDP test, which signs in with its own client.\n- `directRegistrantId`, `complianceSchemeId`, `holdingCompanyId`, `joinerLeaverId`, `schemeMemberId`: example submitters for 2025 on dev9, used by **1. Local** and **2. CDP dev**. The `test...Id` variables are the same for TST1, used by **3. CDP test**.\n- `localSubmitters`, `cdpDevSubmitters`, `cdpTestSubmitters`: set by each folder's **All approved submissions** request, so **3. One submitter** can check its answers match.\n\nThe service now serves real data from epr-common-data-api (ultimately Synapse/dev9), so exact values depend on your environment - the tests check shape and invariants rather than specific numbers, except where noted.\n\nThe single-submitter endpoint's `404` for an unknown organisation is a declared but currently unreachable case: epr-common-data-api can't yet tell \"this organisation doesn't exist\" apart from \"this organisation exists but has nothing approved this year\" - both return `200` with empty `items`. See the README and SUB-410's plan doc.",
+    "description": "Requests for waste-submit-reg-packaging-api: aggregated packaging data for the Obligations service.\n\n**Three folders**\n\n- **1. Local**: the service running on your machine, calling a locally-running epr-common-data-api for real data.\n- **2. CDP dev**: the service deployed in CDP dev. Needs the AWS OpenVPN and your Developer API key in `cdpApiKey`.\n- **3. CDP test**: the requests against the service deployed in CDP test. Read-only, apart from the test submission delete. Needs your Developer API key for test in `cdpTestApiKey`, and a client the service accepts in test in `cdpTestClientId` and `cdpTestClientSecret`.\n\nEach folder covers the health checks, both packaging endpoints (including their edge cases) and the API documentation. Every request has tests: right-click a folder and choose **Run folder** to run them all.\n\n**Variables** (on the collection's Variables tab)\n\n- `baseUrl`: the local service.\n- `cdpBaseUrl`: the service in CDP dev, through the developer API key gateway.\n- `cdpApiKey`: your Developer API key for dev. Use the **Current value** column.\n- `year`: a packaging year with approved submissions in your environment.\n- `cdpTestBaseUrl`, `cdpTestApiKey`, `cdpTestClientId`, `cdpTestClientSecret`: the same for CDP test, which signs in with its own client.\n- `directRegistrantId`, `complianceSchemeId`, `holdingCompanyId`, `joinerLeaverId`, `schemeMemberId`: example submitters for 2025 on dev9, used by **1. Local** and **2. CDP dev**. The `test...Id` variables are the same for TST1, used by **3. CDP test**.\n- `deleteOrganisationReference`, `deleteOrganisationId`: the test organisation whose submissions **7. Delete test submissions** deletes, by its 6-digit reference number and its ID, in **1. Local** and **2. CDP dev**. Change both together. `testDeleteOrganisationReference` and `testDeleteOrganisationId` are the same for **3. CDP test**.\n- `localSubmitters`, `cdpDevSubmitters`, `cdpTestSubmitters`: set by each folder's **All approved submissions** request, so **3. One submitter** can check its answers match.\n\nThe service now serves real data from epr-common-data-api (ultimately Synapse/dev9), so exact values depend on your environment - the tests check shape and invariants rather than specific numbers, except where noted.\n\nThe single-submitter endpoint's `404` for an unknown organisation is a declared but currently unreachable case: epr-common-data-api can't yet tell \"this organisation doesn't exist\" apart from \"this organisation exists but has nothing approved this year\" - both return `200` with empty `items`. See the README and SUB-410's plan doc.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_exporter_id": "49254819",
     "_collection_link": "https://go.postman.co/collection/49254819-037a9650-4087-4097-beb0-75f367f21809?source=collection_link"
@@ -1935,6 +1935,218 @@
                   ]
                 },
                 "description": "After the callback the file is validated in the background, which can take a second or two. One that passes moves the next step on."
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "7. Delete test submissions",
+          "description": "The test-only endpoint that deletes every packaging submission of a test organisation. It isn't published, and doesn't exist in prod. Run the requests in order: they start a submission, delete it and check it has gone.\n\n**This deletes everything the organisation has, for every period.** The organisation is `deleteOrganisationReference`: `147521`, DEV9 Direct Producer, which has no test user, so nobody's work is lost. To delete another's, change it on the **Variables** tab with its ID, `deleteOrganisationId`, and check nobody is using it.\n\nIt needs a client with the `write` scope, and looks the organisation up in waste-submit-stubs. Run it on port 8086 first, from its own clone:\n\n```\ndotnet run --project src/WasteSubmitStubs -- --urls http://localhost:8086\n```",
+          "item": [
+            {
+              "name": "Unknown organisation (404), nothing deleted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                      "pm.test('The endpoint is on, and has no such organisation', () => {",
+                      "    pm.expect(pm.response.text(), 'No body: the endpoint is off here').to.not.be.empty;",
+                      "    pm.expect(pm.response.json().errorCode).to.eql('packaging.organisation_not_found');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/packaging/submissions/999999",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "999999"
+                  ]
+                },
+                "description": "Deletes nothing, so it is a safe way to check the endpoint is on. A `404` with no body means it is off."
+              },
+              "response": []
+            },
+            {
+              "name": "Start a submission to delete",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('deleteSubmissionId', pm.response.json().packagingSubmissionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-User-Id",
+                    "value": "{{producerUserId}}"
+                  },
+                  {
+                    "key": "X-User-Type",
+                    "value": "Producer"
+                  },
+                  {
+                    "key": "X-Organisation-Id",
+                    "value": "{{deleteOrganisationId}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/packaging/submissions/file-uploads",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "submissions",
+                    "file-uploads"
+                  ]
+                },
+                "description": "Starts a file upload for the organisation, which creates its submission if it has none.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"organisationId\": \"{{deleteOrganisationId}}\",\n  \"submissionPeriodId\": 6\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Delete the organisation's submissions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('At least the submission just started was deleted', () =>",
+                      "    pm.expect(pm.response.json().deletedSubmissions).to.be.at.least(1));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/packaging/submissions/{{deleteOrganisationReference}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "{{deleteOrganisationReference}}"
+                  ]
+                },
+                "description": "Deletes every submission of the organisation with this 6-digit reference number, and says how many there were."
+              },
+              "response": []
+            },
+            {
+              "name": "The submission has gone (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-User-Id",
+                    "value": "{{producerUserId}}"
+                  },
+                  {
+                    "key": "X-User-Type",
+                    "value": "Producer"
+                  },
+                  {
+                    "key": "X-Organisation-Id",
+                    "value": "{{deleteOrganisationId}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/packaging/submissions/{{deleteSubmissionId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "submissions",
+                    "{{deleteSubmissionId}}"
+                  ]
+                },
+                "description": "The submission started above no longer exists."
+              },
+              "response": []
+            },
+            {
+              "name": "Delete again: none left",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('There was nothing to delete', () =>",
+                      "    pm.expect(pm.response.json().deletedSubmissions).to.eql(0));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/packaging/submissions/{{deleteOrganisationReference}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "{{deleteOrganisationReference}}"
+                  ]
+                },
+                "description": "An organisation with no submissions is a `200` with none deleted, not a `404`."
               },
               "response": []
             }
@@ -3894,6 +4106,241 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "7. Delete test submissions",
+          "description": "The test-only endpoint that deletes every packaging submission of a test organisation. It isn't published, and doesn't exist in prod. Run the requests in order: they start a submission, delete it and check it has gone.\n\n**This deletes everything the organisation has, for every period.** The organisation is `deleteOrganisationReference`: `147521`, DEV9 Direct Producer, which has no test user, so nobody's work is lost. To delete another's, change it on the **Variables** tab with its ID, `deleteOrganisationId`, and check nobody is using it.\n\nIt needs a client with the `write` scope, and looks the organisation up in waste-submit-stubs, which is deployed there.",
+          "item": [
+            {
+              "name": "Unknown organisation (404), nothing deleted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                      "pm.test('The endpoint is on, and has no such organisation', () => {",
+                      "    pm.expect(pm.response.text(), 'No body: the endpoint is off here').to.not.be.empty;",
+                      "    pm.expect(pm.response.json().errorCode).to.eql('packaging.organisation_not_found');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/admin/packaging/submissions/999999",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "999999"
+                  ]
+                },
+                "description": "Deletes nothing, so it is a safe way to check the endpoint is on. A `404` with no body means it is off."
+              },
+              "response": []
+            },
+            {
+              "name": "Start a submission to delete",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('deleteSubmissionId', pm.response.json().packagingSubmissionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  },
+                  {
+                    "key": "X-User-Id",
+                    "value": "{{producerUserId}}"
+                  },
+                  {
+                    "key": "X-User-Type",
+                    "value": "Producer"
+                  },
+                  {
+                    "key": "X-Organisation-Id",
+                    "value": "{{deleteOrganisationId}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/packaging/submissions/file-uploads",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "submissions",
+                    "file-uploads"
+                  ]
+                },
+                "description": "Starts a file upload for the organisation, which creates its submission if it has none.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"organisationId\": \"{{deleteOrganisationId}}\",\n  \"submissionPeriodId\": 6\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Delete the organisation's submissions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('At least the submission just started was deleted', () =>",
+                      "    pm.expect(pm.response.json().deletedSubmissions).to.be.at.least(1));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/admin/packaging/submissions/{{deleteOrganisationReference}}",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "{{deleteOrganisationReference}}"
+                  ]
+                },
+                "description": "Deletes every submission of the organisation with this 6-digit reference number, and says how many there were."
+              },
+              "response": []
+            },
+            {
+              "name": "The submission has gone (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  },
+                  {
+                    "key": "X-User-Id",
+                    "value": "{{producerUserId}}"
+                  },
+                  {
+                    "key": "X-User-Type",
+                    "value": "Producer"
+                  },
+                  {
+                    "key": "X-Organisation-Id",
+                    "value": "{{deleteOrganisationId}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/packaging/submissions/{{deleteSubmissionId}}",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "submissions",
+                    "{{deleteSubmissionId}}"
+                  ]
+                },
+                "description": "The submission started above no longer exists."
+              },
+              "response": []
+            },
+            {
+              "name": "Delete again: none left",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('There was nothing to delete', () =>",
+                      "    pm.expect(pm.response.json().deletedSubmissions).to.eql(0));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpBaseUrl}}/admin/packaging/submissions/{{deleteOrganisationReference}}",
+                  "host": [
+                    "{{cdpBaseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "{{deleteOrganisationReference}}"
+                  ]
+                },
+                "description": "An organisation with no submissions is a `200` with none deleted, not a `404`."
+              },
+              "response": []
+            }
+          ]
         }
       ],
       "description": "The same requests against the service deployed in CDP dev.\n\n**Before you start**\n\n1. Connect the AWS OpenVPN.\n2. Get a Developer API key for **dev** from your profile in the CDP Portal: https://portal.cdp-int.defra.cloud/user-profile\n3. Paste it into the `cdpApiKey` collection variable, in the **Current value** column, so it stays on your machine and is not shared if the collection is exported.\n\nThen right-click this folder and choose **Run folder**.\n\nA protected-zone service cannot be reached directly from a laptop, so every request goes through the `ephemeral-protected` gateway with your key in the `x-api-key` header. The gateway gives up after about 5 seconds.\n\n**Known limitation:** this collection matches the code once it is deployed with the real epr-common-data-api provider. Until SUB-410's Phase 3 cross-platform networking lands and `CommonDataApi__BaseUrl` is set for this environment in cdp-app-config, the version deployed to CDP dev may still be the stub-based one, or may fail to start.",
@@ -5651,9 +6098,244 @@
               "response": []
             }
           ]
+        },
+        {
+          "name": "7. Delete test submissions",
+          "description": "The test-only endpoint that deletes every packaging submission of a test organisation. It isn't published, and doesn't exist in prod. Run the requests in order: they start a submission, delete it and check it has gone.\n\n**This deletes everything the organisation has, for every period.** The organisation is `testDeleteOrganisationReference`: `346546`, TST1 Direct Producer, which has no test user, so nobody's work is lost. To delete another's, change it on the **Variables** tab with its ID, `testDeleteOrganisationId`, and check nobody is using it.\n\nIt needs a client with the `write` scope, and looks the organisation up in waste-submit-stubs, which is deployed there.",
+          "item": [
+            {
+              "name": "Unknown organisation (404), nothing deleted",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                      "pm.test('The endpoint is on, and has no such organisation', () => {",
+                      "    pm.expect(pm.response.text(), 'No body: the endpoint is off here').to.not.be.empty;",
+                      "    pm.expect(pm.response.json().errorCode).to.eql('packaging.organisation_not_found');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/admin/packaging/submissions/999999",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "999999"
+                  ]
+                },
+                "description": "Deletes nothing, so it is a safe way to check the endpoint is on. A `404` with no body means it is off."
+              },
+              "response": []
+            },
+            {
+              "name": "Start a submission to delete",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('deleteSubmissionId', pm.response.json().packagingSubmissionId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  },
+                  {
+                    "key": "X-User-Id",
+                    "value": "{{producerUserId}}"
+                  },
+                  {
+                    "key": "X-User-Type",
+                    "value": "Producer"
+                  },
+                  {
+                    "key": "X-Organisation-Id",
+                    "value": "{{testDeleteOrganisationId}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/submissions/file-uploads",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "submissions",
+                    "file-uploads"
+                  ]
+                },
+                "description": "Starts a file upload for the organisation, which creates its submission if it has none.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"organisationId\": \"{{testDeleteOrganisationId}}\",\n  \"submissionPeriodId\": 6\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Delete the organisation's submissions",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('At least the submission just started was deleted', () =>",
+                      "    pm.expect(pm.response.json().deletedSubmissions).to.be.at.least(1));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/admin/packaging/submissions/{{testDeleteOrganisationReference}}",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "{{testDeleteOrganisationReference}}"
+                  ]
+                },
+                "description": "Deletes every submission of the organisation with this 6-digit reference number, and says how many there were."
+              },
+              "response": []
+            },
+            {
+              "name": "The submission has gone (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  },
+                  {
+                    "key": "X-User-Id",
+                    "value": "{{producerUserId}}"
+                  },
+                  {
+                    "key": "X-User-Type",
+                    "value": "Producer"
+                  },
+                  {
+                    "key": "X-Organisation-Id",
+                    "value": "{{testDeleteOrganisationId}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/packaging/submissions/{{deleteSubmissionId}}",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "packaging",
+                    "submissions",
+                    "{{deleteSubmissionId}}"
+                  ]
+                },
+                "description": "The submission started above no longer exists."
+              },
+              "response": []
+            },
+            {
+              "name": "Delete again: none left",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('There was nothing to delete', () =>",
+                      "    pm.expect(pm.response.json().deletedSubmissions).to.eql(0));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-api-key",
+                    "value": "{{cdpTestApiKey}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{cdpTestBaseUrl}}/admin/packaging/submissions/{{testDeleteOrganisationReference}}",
+                  "host": [
+                    "{{cdpTestBaseUrl}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "packaging",
+                    "submissions",
+                    "{{testDeleteOrganisationReference}}"
+                  ]
+                },
+                "description": "An organisation with no submissions is a `200` with none deleted, not a `404`."
+              },
+              "response": []
+            }
+          ]
         }
       ],
-      "description": "The read-only requests against the service deployed in CDP test, which calls the TST1 Common Data API.\n\n**Before you start**\n\n1. Connect the AWS OpenVPN.\n2. Get a Developer API key for **test** from your profile in the CDP Portal: https://portal.cdp-int.defra.cloud/user-profile\n3. Paste it into the `cdpTestApiKey` collection variable, and a client the service accepts in test into `cdpTestClientId` and `cdpTestClientSecret`, all in the **Current value** column so they stay on your machine.\n\nThis folder signs in with its own Basic auth, built from `cdpTestClientId` and `cdpTestClientSecret`, so it does not use the collection's Authorization. The example IDs are real TST1 submitters for 2025 (`test...Id` variables). Then right-click this folder and choose **Run folder**: \"All approved submissions\" runs before \"3. One submitter\", which checks each answer against it.\n\nThe packaging file upload requests are left out, so a folder run never creates submissions in test.",
+      "description": "The requests against the service deployed in CDP test, which calls the TST1 Common Data API.\n\n**Before you start**\n\n1. Connect the AWS OpenVPN.\n2. Get a Developer API key for **test** from your profile in the CDP Portal: https://portal.cdp-int.defra.cloud/user-profile\n3. Paste it into the `cdpTestApiKey` collection variable, and a client the service accepts in test into `cdpTestClientId` and `cdpTestClientSecret`, all in the **Current value** column so they stay on your machine.\n\nThis folder signs in with its own Basic auth, built from `cdpTestClientId` and `cdpTestClientSecret`, so it does not use the collection's Authorization. The example IDs are real TST1 submitters for 2025 (`test...Id` variables). Then right-click this folder and choose **Run folder**: \"All approved submissions\" runs before \"3. One submitter\", which checks each answer against it.\n\nEvery request is read-only except **7. Delete test submissions**, which starts a submission for one test organisation and deletes everything that organisation has. The packaging file upload requests are left out, as they would leave a submission behind.",
       "event": [
         {
           "listen": "prerequest",
@@ -5807,6 +6489,26 @@
     },
     {
       "key": "packagingCallbackPath",
+      "value": ""
+    },
+    {
+      "key": "deleteOrganisationReference",
+      "value": "147521"
+    },
+    {
+      "key": "deleteOrganisationId",
+      "value": "b4f986e7-1bd1-4d3f-a6c5-fc5b3e3877ae"
+    },
+    {
+      "key": "testDeleteOrganisationReference",
+      "value": "346546"
+    },
+    {
+      "key": "testDeleteOrganisationId",
+      "value": "e1d50b0b-d03c-488e-9ace-2181c974c6e2"
+    },
+    {
+      "key": "deleteSubmissionId",
       "value": ""
     },
     {
