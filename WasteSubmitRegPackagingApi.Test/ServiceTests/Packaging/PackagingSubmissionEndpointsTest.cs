@@ -788,6 +788,31 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     }
 
     [Fact]
+    public async Task A_file_with_only_warnings_can_be_submitted_and_what_was_found_is_recorded()
+    {
+        // Rows 2 and 3 are self-managed consumer waste of a material that is unlikely for it: rule 63.
+        const string content = Columns + "\n" + Csv63Rows;
+        await using var app = App(new FakePackagingFileStore(content));
+        var producer = NewProducer();
+        using var client = Client(app, producer);
+        var upload = await CheckedUploadAsync(app, client, producer);
+
+        using (var body = await Json(await client.GetAsync($"/packaging/submissions/{upload.SubmissionId}", Ct)))
+        {
+            Assert.Equal("SubmitToRegulator", body.RootElement.GetProperty("nextStep").GetString());
+            var file = body.RootElement.GetProperty("cycle").GetProperty("latestFile");
+            Assert.Equal("Valid", file.GetProperty("status").GetString());
+            Assert.Equal(0, file.GetProperty("errorCount").GetInt32());
+            Assert.Equal(2, file.GetProperty("warningCount").GetInt32());
+        }
+
+        Assert.Equal([("Warning", "63", "packaging_material", 2, "2,3")], await IssuesAsync(upload.FileId));
+        Assert.Equal((0, 2), await IssueTotalsAsync(upload.FileId));
+
+        Assert.Equal(HttpStatusCode.OK, (await SubmitAsync(client, upload)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_corrected_file_can_be_submitted_and_what_was_wrong_with_the_first_is_kept()
     {
         var fileStore = new FakePackagingFileStore(Columns + "\n" + Row("100001") + Row("12345"));
@@ -931,6 +956,12 @@ public sealed class PackagingSubmissionEndpointsTest(ServiceFixture fixture) : S
     private const string Columns = FakePackagingFileStore.Columns;
 
     private const string Csv = FakePackagingFileStore.PassingCsv;
+
+    /// <summary>Three rows: the first breaks no rule, and the other two break rule 63, one of them in lower case.</summary>
+    private const string Csv63Rows =
+        "100001,,L,2025-H2,SO,CW,P1,PL,,,,2500,,,R\n" +
+        "100001,,L,2025-H2,SO,CW,P1,GL,,,,2500,,,R\n" +
+        "100001,,L,2025-H2,SO,cw,P1,st,,,,2500,,,R\n";
 
     /// <summary>A row of a packaging file that is right but for its organisation id.</summary>
     private static string Row(string organisationId) => $"{organisationId},,L,2025-H2,SO,HH,P1,PL,,,,2500,,,R\n";

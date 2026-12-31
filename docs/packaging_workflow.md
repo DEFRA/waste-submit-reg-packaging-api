@@ -285,16 +285,20 @@ Then every row is checked against the rules. They are in `Application/Validation
 | Code | Rule | Type |
 |---|---|---|
 | `01` | `organisation_id` is exactly 6 digits | Error |
+| `63` | A row with `packaging_type` `CW` doesn't have `packaging_material` `PC`, `GL`, `AL` or `ST` | Warning |
 
 - **The values are read as text.** A rule says whether a value is right, such as a whole number, a code or the
   period, and reports the rows where it isn't.
-- **A file that fails in EPR fails here.** A rule is EPR's rule, with two exceptions so far, both in rule 01:
-  - **It is stricter than EPR's `ProducerIdValidator`,** which also takes `+12345` and a space with 5 digits. EPR
-    fails those files earlier, because the id has to be the organisation's own reference number (its code 56). That
-    check isn't here yet, so rule 01 stops them.
-  - **A row with no `organisation_id` breaks it,** including a row with no values in it, such as an empty
+- **A file that fails in EPR fails here.** A rule is EPR's rule, with these exceptions so far:
+  - **Rule 01 is stricter than EPR's `ProducerIdValidator`,** which also takes `+12345` and a space with 5 digits.
+    EPR fails those files earlier, because the id has to be the organisation's own reference number (its code 56).
+    That check isn't here yet, so rule 01 stops them.
+  - **A row with no `organisation_id` breaks rule 01,** including a row with no values in it, such as an empty
     spreadsheet row saved as a line of commas. In EPR that file fails as a whole with 82, "the file is empty",
     because its splitter can't group a row without an id. Here the user is told which rows to fix (SUB-454).
+  - **Rule 63 matches the codes whatever their case,** so `cw` with `gl` warns. EPR's
+    `PackagingTypePackagingMaterialValidator` matches them exactly.
+  - **Rule 63 doesn't warn for a `CW` row with no `packaging_material`.** EPR's does. That is left out for now.
 - **To port a rule about one row,** add a class in `Rules/` that implements `IPackagingRowRule`, and list it in
   `PackagingRules`. A warning is the same with `IssueType` `Warning`.
 - **EPR's rules that look at several rows** (duplicates, one organisation size for the file) need a second kind of
