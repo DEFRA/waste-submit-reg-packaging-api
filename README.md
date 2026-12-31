@@ -449,6 +449,11 @@ covers every published endpoint: both health checks, both packaging endpoints (i
 packaging submission periods endpoints (including their 400 and 404 cases), the API documentation, and (locally only)
 `GET /describe` with and without credentials. It has three folders with tests on every request.
 
+It also covers the test-only delete (see [Deleting test submissions](#deleting-test-submissions)), in
+**7. Delete test submissions**. That deletes everything one test organisation has: DEV9 Direct Producer (`147521`)
+locally and in dev, TST1 Direct Producer (`346546`) in test. No test user signs in as either. Locally it needs
+waste-submit-stubs running.
+
 No pipeline runs the collection. Its producer material totals cases also run in waste-submit-journey-tests' API checks,
 against dev and test, so add any new case for those endpoints there too.
 
@@ -456,7 +461,7 @@ against dev and test, so add any new case for those endpoints there too.
 |---|---|---|
 | **1. Local** | The service on your machine | Start Postgres and the service (see [Running locally](#running-locally)) |
 | **2. CDP dev** | The service deployed in CDP dev | Connect the AWS OpenVPN, and put a Developer API key for dev from your [CDP Portal profile](https://portal.cdp-int.defra.cloud/user-profile) in the `cdpApiKey` collection variable, in the **Current value** column |
-| **3. CDP test** | The service deployed in CDP test (read-only requests: no file uploads) | Put a Developer API key for test in `cdpTestApiKey`, and a client the service accepts in test in `cdpTestClientId` and `cdpTestClientSecret`, all in the **Current value** column. This folder signs in with its own Basic auth, not the collection's |
+| **3. CDP test** | The service deployed in CDP test (read-only, apart from the test submission delete: no file uploads) | Put a Developer API key for test in `cdpTestApiKey`, and a client the service accepts in test in `cdpTestClientId` and `cdpTestClientSecret`, all in the **Current value** column. This folder signs in with its own Basic auth, not the collection's |
 
 Import the collection into Postman, then right-click a folder and choose **Run folder** to run every test. If
 `cdpApiKey` is empty, or the gateway rejects it, the dev requests say so. A `403` means the gateway rejected the API
